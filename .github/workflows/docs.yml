@@ -11,16 +11,11 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  deploy-docs:
+  build-docs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
-      pages: write
-      id-token: write
-
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
+      pages: read
 
     steps:
     - name: Checkout
@@ -62,6 +57,20 @@ jobs:
       with:
         path: docs/.vitepress/dist
 
+  # A separate job, as in the deploy-pages docs: deploying in the job that uploaded the
+  # artifact can run before the artifact is listed ("No artifacts named github-pages").
+  deploy-docs:
+    needs: build-docs
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+
+    steps:
     - name: Deploy to GitHub Pages
       id: deployment
       uses: actions/deploy-pages@v5
