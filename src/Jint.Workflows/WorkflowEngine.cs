@@ -23,19 +23,22 @@ public sealed class WorkflowEngine
     private readonly Dictionary<string, StepPolicyBinding> _stepPolicies = new();
     private readonly List<Action<Engine>> _engineSetupActions = new();
     private IResiliencePolicyProvider? _policyProvider;
+    private WorkflowLimits _limits = WorkflowLimits.Default;
+    private Func<string, Exception, string>? _errorMessage;
+    private JsonSerializerOptions _hostJson = HostJson.Default;
     private string? _script;
     private string? _entryPoint;
-    private WorkflowTracker? _currentTracker;
+    private readonly AsyncLocal<WorkflowTracker?> _currentTracker = new();
 
     /// <summary>
     /// Whether the currently executing workflow is replaying its journal (pre-suspension history).
     /// Returns <c>false</c> outside of execution or when no workflow is in flight.
     /// </summary>
-    public bool IsReplaying => _currentTracker?.IsReplaying ?? false;
+    public bool IsReplaying => _currentTracker.Value?.IsReplaying ?? false;
 
     /// <param name="configure">Optional engine configuration (timeouts, CLR access, etc.).</param>
     /// <param name="setup">Optional per-execution engine setup. Runs before suspend/step functions are installed.</param>
-    /// <param name="postSetup">Optional callback that runs after all internal functions (suspend, step, sleep)
+    /// <param name="postSetup">Optional callback that runs after all internal functions (suspend and step functions, <c>continueAsNew</c>)
     /// are installed but before the script executes. Use this to register wrapper objects that
     /// reference suspend functions.</param>
     /// <param name="timeProvider">Optional time provider for testing. Defaults to <see cref="TimeProvider.System"/>.</param>
@@ -118,7 +121,6 @@ public sealed class WorkflowEngine
         ArgumentNullException.ThrowIfNull(policy);
         _stepFunctions[name] = implementation;
         _stepPolicies[name] = new StepPolicyBinding(policy, null);
-        BypassRetryableStepException(policy);
     }
 
     /// <summary>
@@ -153,7 +155,6 @@ public sealed class WorkflowEngine
         ArgumentNullException.ThrowIfNull(policy);
         _asyncStepFunctions[name] = implementation;
         _stepPolicies[name] = new StepPolicyBinding(policy, null);
-        BypassRetryableStepException(policy);
     }
 
     /// <summary>
@@ -166,6 +167,48 @@ public sealed class WorkflowEngine
         _asyncStepFunctions[name] = implementation;
         _stepPolicies[name] = new StepPolicyBinding(null, policyName);
     }
+
+    /// <summary>
+    /// Bound how much a workflow can store: journal entries, result size, and state size.
+    /// <see cref="WorkflowLimits.Default"/> applies unless you call this.
+    /// </summary>
+    public WorkflowEngine UseLimits(WorkflowLimits limits)
+    {
+        ArgumentNullException.ThrowIfNull(limits);
+        _limits = limits;
+        return this;
+    }
+
+    /// <summary>
+    /// Choose the message a script sees when a step throws. The callback gets the step
+    /// name and the exception, and returns the message, which is also journaled. Use it
+    /// to log the real exception and hide internal details from scripts you don't trust.
+    /// <see cref="StepException"/> messages are meant for scripts and skip the callback.
+    /// </summary>
+    public WorkflowEngine UseStepErrorMessages(Func<string, Exception, string> toScriptMessage)
+    {
+        ArgumentNullException.ThrowIfNull(toScriptMessage);
+        _errorMessage = toScriptMessage;
+        return this;
+    }
+
+    /// <summary>
+    /// Choose how host values become JSON: workflow arguments, resume values and event
+    /// payloads. Primitives, dictionaries, arrays and <c>System.Text.Json</c> DOM values
+    /// always work. Other types use reflection, unless the app turns it off (trimmed or
+    /// Native AOT apps); there, pass options whose <c>TypeInfoResolver</c> is your
+    /// <c>JsonSerializerContext</c>. The options' naming policy and converters apply too.
+    /// </summary>
+    public WorkflowEngine UseJsonSerializerOptions(JsonSerializerOptions options)
+    {
+        ArgumentNullException.ThrowIfNull(options);
+        _hostJson = HostJson.Create(options);
+        return this;
+    }
+
+    private RunSettings Settings() => new(
+        _stepFunctions, _asyncStepFunctions, _suspendFunctions, _stepPolicies,
+        _policyProvider, _timeProvider, _limits, _errorMessage);
 
     /// <summary>
     /// Supply a resilience policy provider used to resolve step policies registered by name.
@@ -196,48 +239,15 @@ public sealed class WorkflowEngine
     {
         RegisterSuspendFunction(WorkflowTracker.WaitForEventSuspendName, args =>
         {
-            if (args.Length > 1 && args[1] is string timeoutStr && !string.IsNullOrEmpty(timeoutStr))
+            if (args.Length > 1 && args[1] is not null and not "")
             {
-                return DurationParser.Parse(timeoutStr, _timeProvider);
+                return DurationParser.Parse(args[1], _timeProvider);
             }
             return null;
         });
 
         Execute(ExternalEventsPolyfill.Source);
         return this;
-    }
-
-    /// <summary>
-    /// Resume a workflow suspended on <c>waitForEvent</c>, delivering a named event.
-    /// The script's <c>waitForEvent</c> returns the payload (single-event form) or
-    /// <c>{ name, payload }</c> (multi-event form).
-    /// </summary>
-    public WorkflowResult RaiseEvent(WorkflowState state, string eventName, object? payload = null, CancellationToken cancellationToken = default)
-    {
-        ArgumentException.ThrowIfNullOrEmpty(eventName);
-        return ResumeWorkflow(state, new { name = eventName, payload }, cancellationToken);
-    }
-
-    /// <inheritdoc cref="RaiseEvent(WorkflowState, string, object?, CancellationToken)" />
-    public WorkflowResult RaiseEvent(string script, WorkflowState state, string eventName, object? payload = null, CancellationToken cancellationToken = default)
-    {
-        ArgumentException.ThrowIfNullOrEmpty(eventName);
-        return ResumeWorkflow(script, state, new { name = eventName, payload }, cancellationToken);
-    }
-
-    /// <summary>
-    /// Resume a workflow suspended on <c>waitForEvent</c> with a timeout.
-    /// The script's <c>waitForEvent</c> throws a <c>TimeoutError</c>.
-    /// </summary>
-    public WorkflowResult TimeoutEvent(WorkflowState state, CancellationToken cancellationToken = default)
-    {
-        return ResumeWorkflow(state, new { __timeout = true }, cancellationToken);
-    }
-
-    /// <inheritdoc cref="TimeoutEvent(WorkflowState, CancellationToken)" />
-    public WorkflowResult TimeoutEvent(string script, WorkflowState state, CancellationToken cancellationToken = default)
-    {
-        return ResumeWorkflow(script, state, new { __timeout = true }, cancellationToken);
     }
 
     /// <summary>
@@ -256,356 +266,754 @@ public sealed class WorkflowEngine
         var builder = new FetchBuilder();
         configure(builder);
 
-        // Eager validation — throws here if neither client source was configured.
-        _ = builder.ResolveClient();
+        // Eager validation: throws here if no client or host policy was configured.
+        builder.Validate();
 
-        Task<object?> Impl(object?[] args, CancellationToken ct) =>
-            FetchStep.ExecuteAsync(builder, args, ct);
-
-        if (builder.DefaultPolicy is not null)
-        {
-            RegisterStepFunction("__wf_fetch_internal", Impl, builder.DefaultPolicy);
-        }
-        else
-        {
-            RegisterStepFunction("__wf_fetch_internal", Impl);
-        }
+        // FetchStep applies the builder's policy itself, so blocked requests aren't retried.
+        RegisterStepFunction(WorkflowTracker.FetchStepName, (args, ct) => FetchStep.ExecuteAsync(builder, args, ct));
 
         Execute(FetchPolyfill.Source);
         return this;
     }
 
-    private static void BypassRetryableStepException(IResiliencePolicy policy)
-    {
-        // RetryableStepException signals "retry at the workflow level, across process restarts."
-        // It must escape any in-process policy immediately.
-        if (policy is ResiliencePolicy concrete)
-        {
-            concrete.UnhandledExceptions.Add(typeof(RetryableStepException));
-        }
-    }
+    // ---- Running workflows -------------------------------------------------------
+    //
+    // Run/Resume use the script set with SetScript(). RunWorkflow/ResumeWorkflow take
+    // the script explicitly. Every method has an async form; the sync forms block on it.
 
     /// <summary>
     /// Start a new workflow using the script set via <see cref="SetScript"/>.
+    /// Arguments are serialized to JSON and persisted in the state.
     /// </summary>
-    public WorkflowResult RunWorkflow(params object?[] args)
-    {
-        if (_script is null || _entryPoint is null)
-            throw new InvalidOperationException("Call SetScript() before RunWorkflow(), or use the overload that accepts a script.");
+    public WorkflowResult Run(params object?[] args) => Wait(() => RunAsync(args));
 
-        return RunWorkflow(_script, _entryPoint, args);
-    }
+    /// <inheritdoc cref="RunAsync(WorkflowRunOptions, object?[])" />
+    public WorkflowResult Run(WorkflowRunOptions options, params object?[] args) => Wait(() => RunAsync(options, args));
+
+    /// <inheritdoc cref="Run(object?[])" />
+    public Task<WorkflowResult> RunAsync(params object?[] args) => RunAsync(WorkflowRunOptions.Default, args);
 
     /// <summary>
-    /// Start a new workflow by executing the given script's async entry function.
+    /// Start a new workflow using the script set via <see cref="SetScript"/>, with options
+    /// such as <see cref="WorkflowRunOptions.CancellationToken"/> or <see cref="WorkflowRunOptions.LiveArgs"/>.
     /// </summary>
-    public WorkflowResult RunWorkflow(string script, string entryPoint, params object?[] args)
+    public Task<WorkflowResult> RunAsync(WorkflowRunOptions options, params object?[] args)
     {
-        return RunWorkflow(script, entryPoint, CancellationToken.None, args);
-    }
-
-    /// <summary>
-    /// Start a new workflow with cancellation support.
-    /// </summary>
-    public WorkflowResult RunWorkflow(string script, string entryPoint, CancellationToken cancellationToken, params object?[] args)
-    {
-        var argumentsJson = JsonSerializer.Serialize<object?[]>(args);
-        var runId = Guid.NewGuid().ToString("N");
-        var startedAt = _timeProvider.GetUtcNow().ToUnixTimeMilliseconds();
-
-        var state = new WorkflowState(
-            entryPoint,
-            argumentsJson,
-            new List<JournalEntry>(),
-            runId,
-            startedAt);
-
-        return ExecuteWorkflow(script, state, cancellationToken);
-    }
-
-    /// <summary>
-    /// Start a new workflow, passing CLR objects directly as function arguments
-    /// without JSON serialization. Use this when arguments contain .NET objects
-    /// with methods that must remain callable from JavaScript (e.g., script contexts).
-    /// The caller must provide the same arguments on resume via <see cref="ResumeWorkflow(WorkflowState, object?[], object?, CancellationToken)"/>.
-    /// </summary>
-    public WorkflowResult RunWorkflow(string script, string entryPoint, object?[] liveArgs, CancellationToken cancellationToken = default)
-    {
-        var runId = Guid.NewGuid().ToString("N");
-        var startedAt = _timeProvider.GetUtcNow().ToUnixTimeMilliseconds();
-
-        var state = new WorkflowState(
-            entryPoint,
-            "[]",
-            new List<JournalEntry>(),
-            runId,
-            startedAt);
-
-        return ExecuteWorkflow(script, state, cancellationToken, liveArgs);
+        var (script, entryPoint) = RequireScript();
+        return RunWorkflowAsync(script, entryPoint, options, args);
     }
 
     /// <summary>
     /// Resume a suspended workflow using the script set via <see cref="SetScript"/>.
+    /// Resolves a pending suspension with <paramref name="resumeValue"/>: the one given by
+    /// <see cref="WorkflowRunOptions.SuspensionId"/>, else (without a value) the timer due
+    /// soonest, else the first one waiting for input. Event waits take
+    /// <c>RaiseEvent</c>/<c>TimeoutEvent</c>; resuming a timed event wait without a value
+    /// times it out. A state produced by <c>continueAsNew</c> has
+    /// nothing pending; resuming it starts the new run.
     /// </summary>
-    public WorkflowResult ResumeWorkflow(WorkflowState state, object? resumeValue = null, CancellationToken cancellationToken = default)
-    {
-        if (_script is null)
-            throw new InvalidOperationException("Call SetScript() before ResumeWorkflow(), or use the overload that accepts a script.");
+    public WorkflowResult Resume(WorkflowState state, object? resumeValue = null, WorkflowRunOptions? options = null) =>
+        Wait(() => ResumeAsync(state, resumeValue, options));
 
-        return ResumeWorkflow(_script, state, resumeValue, cancellationToken);
+    /// <inheritdoc cref="Resume" />
+    public Task<WorkflowResult> ResumeAsync(WorkflowState state, object? resumeValue = null, WorkflowRunOptions? options = null) =>
+        ResumeWorkflowAsync(RequireScript().Script, state, resumeValue, options);
+
+    /// <summary>
+    /// Start a new workflow by executing the given script's async entry function.
+    /// Arguments are serialized to JSON and persisted in the state.
+    /// </summary>
+    public WorkflowResult RunWorkflow(string script, string entryPoint, params object?[] args) =>
+        Wait(() => RunWorkflowAsync(script, entryPoint, WorkflowRunOptions.Default, args));
+
+    /// <inheritdoc cref="RunWorkflowAsync(string, string, WorkflowRunOptions, object?[])" />
+    public WorkflowResult RunWorkflow(string script, string entryPoint, WorkflowRunOptions options, params object?[] args) =>
+        Wait(() => RunWorkflowAsync(script, entryPoint, options, args));
+
+    /// <inheritdoc cref="RunWorkflow(string, string, object?[])" />
+    public Task<WorkflowResult> RunWorkflowAsync(string script, string entryPoint, params object?[] args) =>
+        RunWorkflowAsync(script, entryPoint, WorkflowRunOptions.Default, args);
+
+    /// <summary>
+    /// Start a new workflow by executing the given script's async entry function, with
+    /// options such as <see cref="WorkflowRunOptions.CancellationToken"/> or <see cref="WorkflowRunOptions.LiveArgs"/>.
+    /// </summary>
+    public Task<WorkflowResult> RunWorkflowAsync(string script, string entryPoint, WorkflowRunOptions options, params object?[] args)
+    {
+        ArgumentNullException.ThrowIfNull(script);
+        ArgumentException.ThrowIfNullOrEmpty(entryPoint);
+        ArgumentNullException.ThrowIfNull(options);
+        args ??= [];
+        foreach (var arg in args)
+        {
+            if (arg is CancellationToken or WorkflowRunOptions)
+                throw new ArgumentException(
+                    $"A {arg.GetType().Name} was passed as a workflow argument. Pass cancellation and other settings in WorkflowRunOptions, before the arguments.",
+                    nameof(args));
+        }
+        if (options.LiveArgs is not null && args.Length > 0)
+            throw new ArgumentException("Pass either JSON arguments or WorkflowRunOptions.LiveArgs, not both.", nameof(args));
+
+        var state = new WorkflowState(
+            entryPoint,
+            options.LiveArgs is null ? HostJson.Serialize(args, _hostJson) : "[]",
+            new List<JournalEntry>(),
+            options.RunId ?? Guid.NewGuid().ToString("N"),
+            _timeProvider.GetUtcNow().ToUnixTimeMilliseconds(),
+            metadata: options.Metadata is null ? null : new Dictionary<string, string>(options.Metadata),
+            usesLiveArgs: options.LiveArgs is not null);
+
+        return ExecuteWorkflowAsync(script, state, options);
     }
 
     /// <summary>
-    /// Resume a suspended workflow with an explicit script.
+    /// Resume a suspended workflow with an explicit script. See <see cref="Resume"/>.
     /// </summary>
-    public WorkflowResult ResumeWorkflow(string script, WorkflowState state, object? resumeValue = null, CancellationToken cancellationToken = default)
+    public WorkflowResult ResumeWorkflow(string script, WorkflowState state, object? resumeValue = null, WorkflowRunOptions? options = null) =>
+        Wait(() => ResumeWorkflowAsync(script, state, resumeValue, options));
+
+    /// <inheritdoc cref="ResumeWorkflow" />
+    public Task<WorkflowResult> ResumeWorkflowAsync(string script, WorkflowState state, object? resumeValue = null, WorkflowRunOptions? options = null)
     {
-        if (!state.IsRetry)
+        ArgumentNullException.ThrowIfNull(script);
+        ArgumentNullException.ThrowIfNull(state);
+        if (resumeValue is WorkflowRunOptions or CancellationToken)
+            throw new ArgumentException(
+                "Options were passed as the resume value. Pass them by name: Resume(state, options: ...).", nameof(resumeValue));
+        options ??= WorkflowRunOptions.Default;
+
+        var journal = UpgradeJournal(state);
+        var pending = PendingSlots(journal).ToList();
+        if (pending.Count == 0)
         {
-            var resumeJson = resumeValue is not null
-                ? JsonSerializer.Serialize(resumeValue)
-                : null;
-            state.Journal.Add(new JournalEntry("suspend", "", resumeJson));
+            // A continueAsNew state (or any state with nothing pending): start it.
+            if (journal.Count > 0)
+                throw new InvalidOperationException("The workflow state has no pending suspension to resume.");
+            if (resumeValue is not null)
+                throw new ArgumentException("The workflow state has no pending suspension to deliver a resume value to.", nameof(resumeValue));
+            return ExecuteWorkflowAsync(script, CopyState(state, journal), options, legacyJournal: IsLegacy(state));
+        }
+
+        int slot;
+        if (options.SuspensionId is { } id)
+        {
+            if (!pending.Contains(id))
+                throw new ArgumentException($"Suspension {id} is not pending. Pending: {string.Join(", ", pending)}.", nameof(options));
+            slot = id;
         }
         else
         {
-            state.IsRetry = false;
+            slot = DefaultResumeTarget(journal, pending, resumeValue);
         }
-        return ExecuteWorkflow(script, state, cancellationToken);
-    }
 
-    /// <summary>
-    /// Resume a suspended workflow, passing live CLR objects as function arguments.
-    /// Use this when the workflow was started with <see cref="RunWorkflow(string, string, object?[], CancellationToken)"/>.
-    /// </summary>
-    public WorkflowResult ResumeWorkflow(WorkflowState state, object?[] liveArgs, object? resumeValue = null, CancellationToken cancellationToken = default)
-    {
-        if (_script is null)
-            throw new InvalidOperationException("Call SetScript() before ResumeWorkflow(), or use the overload that accepts a script.");
-
-        return ResumeWorkflow(_script, state, liveArgs, resumeValue, cancellationToken);
-    }
-
-    /// <summary>
-    /// Resume a suspended workflow with an explicit script, passing live CLR objects as function arguments.
-    /// </summary>
-    public WorkflowResult ResumeWorkflow(string script, WorkflowState state, object?[] liveArgs, object? resumeValue = null, CancellationToken cancellationToken = default)
-    {
-        if (!state.IsRetry)
+        if (journal[slot].Name == WorkflowTracker.WaitForEventSuspendName)
         {
-            var resumeJson = resumeValue is not null
-                ? JsonSerializer.Serialize(resumeValue)
-                : null;
-            state.Journal.Add(new JournalEntry("suspend", "", resumeJson));
+            // Waking a timed event wait without a value is its timeout.
+            if (resumeValue is null && journal[slot].ResumeAt is not null)
+                return ResumeSlotAsync(script, state, journal, slot, HostJson.Timeout(), options);
+            throw new InvalidOperationException(
+                $"Suspension {slot} is a waitForEvent for {string.Join(", ", (journal[slot].EventNames ?? []).Select(n => $"'{n}'"))}. Use RaiseEvent or TimeoutEvent to resume it.");
         }
-        else
+
+        if (journal[slot].Type == JournalEntry.RetryType && resumeValue is not null)
+            throw new ArgumentException(
+                $"Suspension {slot} is a retry of step '{journal[slot].Name}', which doesn't take a resume value. Pass SuspensionId to resume another suspension.",
+                nameof(resumeValue));
+
+        return ResumeSlotAsync(script, state, journal, slot, resumeValue, options);
+    }
+
+    // ---- External events ---------------------------------------------------------
+
+    /// <summary>
+    /// Resume a workflow suspended on <c>waitForEvent</c>, delivering a named event.
+    /// The event goes to the newest pending <c>waitForEvent</c> that accepts the name.
+    /// The script's <c>waitForEvent</c> returns the payload (single-event form) or
+    /// <c>{ name, payload }</c> (multi-event form). Throws when no pending
+    /// <c>waitForEvent</c> accepts <paramref name="eventName"/>.
+    /// </summary>
+    public WorkflowResult RaiseEvent(WorkflowState state, string eventName, object? payload = null, WorkflowRunOptions? options = null) =>
+        Wait(() => RaiseEventAsync(state, eventName, payload, options));
+
+    /// <inheritdoc cref="RaiseEvent(WorkflowState, string, object?, WorkflowRunOptions?)" />
+    public Task<WorkflowResult> RaiseEventAsync(WorkflowState state, string eventName, object? payload = null, WorkflowRunOptions? options = null) =>
+        RaiseEventAsync(RequireScript().Script, state, eventName, payload, options);
+
+    /// <inheritdoc cref="RaiseEvent(WorkflowState, string, object?, WorkflowRunOptions?)" />
+    public WorkflowResult RaiseEvent(string script, WorkflowState state, string eventName, object? payload = null, WorkflowRunOptions? options = null) =>
+        Wait(() => RaiseEventAsync(script, state, eventName, payload, options));
+
+    /// <inheritdoc cref="RaiseEvent(WorkflowState, string, object?, WorkflowRunOptions?)" />
+    public Task<WorkflowResult> RaiseEventAsync(string script, WorkflowState state, string eventName, object? payload = null, WorkflowRunOptions? options = null)
+    {
+        ArgumentNullException.ThrowIfNull(script);
+        ArgumentNullException.ThrowIfNull(state);
+        ArgumentException.ThrowIfNullOrEmpty(eventName);
+
+        var journal = UpgradeJournal(state);
+        var slot = FindEventSlot(journal, options?.SuspensionId, e => e.EventNames?.Contains(eventName, StringComparer.Ordinal) == true);
+        if (slot is null)
         {
-            state.IsRetry = false;
+            var waiting = state.PendingEventNames;
+            throw new InvalidOperationException(waiting.Count == 0
+                ? $"Can't raise event '{eventName}': the workflow isn't waiting for any event."
+                : $"Can't raise event '{eventName}': the workflow is waiting for {string.Join(", ", waiting.Select(n => $"'{n}'"))}.");
         }
-        return ExecuteWorkflow(script, state, cancellationToken, liveArgs);
+
+        return ResumeSlotAsync(script, state, journal, slot.Value, HostJson.Event(eventName, payload), options ?? WorkflowRunOptions.Default);
     }
 
     /// <summary>
-    /// Resume a suspended workflow from a serialized state string.
+    /// Resume a workflow suspended on <c>waitForEvent</c> with a timeout: the wait whose
+    /// timeout is due soonest, else the newest wait (or <see cref="WorkflowRunOptions.SuspensionId"/>),
+    /// throws a <c>TimeoutError</c>.
     /// </summary>
-    public WorkflowResult ResumeWorkflow(string serializedState, object? resumeValue = null, CancellationToken cancellationToken = default)
+    public WorkflowResult TimeoutEvent(WorkflowState state, WorkflowRunOptions? options = null) =>
+        Wait(() => TimeoutEventAsync(state, options));
+
+    /// <inheritdoc cref="TimeoutEvent(WorkflowState, WorkflowRunOptions?)" />
+    public Task<WorkflowResult> TimeoutEventAsync(WorkflowState state, WorkflowRunOptions? options = null) =>
+        TimeoutEventAsync(RequireScript().Script, state, options);
+
+    /// <inheritdoc cref="TimeoutEvent(WorkflowState, WorkflowRunOptions?)" />
+    public WorkflowResult TimeoutEvent(string script, WorkflowState state, WorkflowRunOptions? options = null) =>
+        Wait(() => TimeoutEventAsync(script, state, options));
+
+    /// <inheritdoc cref="TimeoutEvent(WorkflowState, WorkflowRunOptions?)" />
+    public Task<WorkflowResult> TimeoutEventAsync(string script, WorkflowState state, WorkflowRunOptions? options = null)
     {
-        var state = WorkflowState.Deserialize(serializedState);
-        return ResumeWorkflow(state, resumeValue, cancellationToken);
+        ArgumentNullException.ThrowIfNull(script);
+        ArgumentNullException.ThrowIfNull(state);
+
+        var journal = UpgradeJournal(state);
+        // Prefer the wait whose timeout is due soonest; otherwise the newest wait.
+        var slot = options?.SuspensionId is null
+            ? PendingSlots(journal)
+                .Where(s => journal[s].Name == WorkflowTracker.WaitForEventSuspendName && journal[s].ResumeAt is not null)
+                .OrderBy(s => journal[s].ResumeAt)
+                .Select(s => (int?)s)
+                .FirstOrDefault()
+            : null;
+        slot ??= FindEventSlot(journal, options?.SuspensionId, _ => true)
+                 ?? throw new InvalidOperationException("Can't time out: the workflow isn't waiting for any event.");
+
+        return ResumeSlotAsync(script, state, journal, slot.Value, HostJson.Timeout(), options ?? WorkflowRunOptions.Default);
     }
+
+    // ---- Replay checks -----------------------------------------------------------
 
     /// <summary>
-    /// Resume a suspended workflow from a serialized state string with an explicit script.
+    /// Check that the script set via <see cref="SetScript"/> can resume <paramref name="state"/>.
+    /// See <see cref="ReplayWorkflowAsync"/>.
     /// </summary>
-    public WorkflowResult ResumeWorkflow(string script, string serializedState, object? resumeValue = null, CancellationToken cancellationToken = default)
+    public ReplayResult Replay(WorkflowState state, WorkflowRunOptions? options = null) =>
+        ReplayWorkflowAsync(RequireScript().Script, state, options).GetAwaiter().GetResult();
+
+    /// <inheritdoc cref="Replay" />
+    public Task<ReplayResult> ReplayAsync(WorkflowState state, WorkflowRunOptions? options = null) =>
+        ReplayWorkflowAsync(RequireScript().Script, state, options);
+
+    /// <inheritdoc cref="ReplayWorkflowAsync" />
+    public ReplayResult ReplayWorkflow(string script, WorkflowState state, WorkflowRunOptions? options = null) =>
+        ReplayWorkflowAsync(script, state, options).GetAwaiter().GetResult();
+
+    /// <summary>
+    /// Check that <paramref name="script"/> can resume <paramref name="state"/>, without
+    /// running anything: the script replays the recorded results, and no step
+    /// implementation or suspend callback is called. Run it in CI over states saved from
+    /// production before deploying a script change. Pass the same
+    /// <see cref="WorkflowRunOptions.LiveArgs"/> the workflow runs with, if any.
+    /// </summary>
+    public async Task<ReplayResult> ReplayWorkflowAsync(string script, WorkflowState state, WorkflowRunOptions? options = null)
     {
-        var state = WorkflowState.Deserialize(serializedState);
-        return ResumeWorkflow(script, state, resumeValue, cancellationToken);
+        ArgumentNullException.ThrowIfNull(script);
+        ArgumentNullException.ThrowIfNull(state);
+
+        var journal = UpgradeJournal(state);
+        options ??= WorkflowRunOptions.Default;
+        var result = await ExecuteWorkflowAsync(script, CopyState(state, journal), options, dryRun: true, legacyJournal: IsLegacy(state)).ConfigureAwait(false);
+        if (IsLegacy(state) && LegacyPendingSlot(journal, journal.Count - 1, result) is { } actualSlot)
+        {
+            journal = MovePendingSlot(journal, journal.Count - 1, actualSlot);
+            result = await ExecuteWorkflowAsync(script, CopyState(state, journal), options, dryRun: true, legacyJournal: true).ConfigureAwait(false);
+        }
+        return new ReplayResult(result.Status == WorkflowStatus.Faulted ? result.Exception : null);
     }
 
-    private WorkflowResult ExecuteWorkflow(string script, WorkflowState state, CancellationToken cancellationToken, object?[]? liveArgs = null)
+    private static WorkflowResult ReplayOutcome(WorkflowState state, WorkflowTracker tracker, string? completionStatus, JsValue completionValue)
     {
-        cancellationToken.ThrowIfCancellationRequested();
+        if (completionStatus == "rejected")
+            return WorkflowResult.Faulted(new WorkflowFaultedException(completionValue));
 
-        var engine = CreateEngine(cancellationToken);
-
-        // Deserialize journal values for replay
-        var journalValues = new List<JsValue>(state.Journal.Count);
-        foreach (var entry in state.Journal)
-        {
-            journalValues.Add(entry.ResultJson is not null
-                ? ParseJsonToJsValue(engine, entry.ResultJson)
-                : JsValue.Undefined);
-        }
-
-        var tracker = new WorkflowTracker(state.Journal, journalValues, _stepFunctions, _asyncStepFunctions, _suspendFunctions, _stepPolicies, _policyProvider, _timeProvider, cancellationToken);
-        _currentTracker = tracker;
+        // The saved state is waiting on something, so finishing first means the script changed.
+        if ((completionStatus is not null || tracker.IsContinuedAsNew) && state.Journal.Count > 0)
+            return WorkflowResult.Faulted(new InvalidOperationException(
+                "The script finished before reaching the point where the saved state is waiting. " +
+                "See https://workflow.foundatio.dev/guide/versioning for safe script edits."));
 
         try
         {
-        InstallDeterministicBuiltins(engine, tracker, state.RunId, state.StartedAtMs);
-        InstallContinueAsNew(engine, tracker);
-        InstallConsoleSuppression(engine, tracker);
-
-        foreach (var name in _suspendFunctions.Keys)
-        {
-            engine.SetValue(name, tracker.CreateSuspendFunction(engine, name));
-        }
-
-        foreach (var name in _stepFunctions.Keys)
-        {
-            engine.SetValue(name, tracker.CreateStepFunction(engine, name));
-        }
-
-        foreach (var name in _asyncStepFunctions.Keys)
-        {
-            engine.SetValue(name, tracker.CreateStepFunction(engine, name));
-        }
-
-        _postSetup?.Invoke(engine);
-
-        // Load as module if source contains export, otherwise evaluate as script
-        JsValue entryFn;
-        if (script.Contains("export "))
-        {
-            engine.Modules.Add("__wf_main__", script);
-            var module = engine.Modules.Import("__wf_main__");
-            entryFn = module.Get(state.EntryPoint);
-        }
-        else
-        {
-            engine.Evaluate(script);
-            entryFn = engine.GetValue(state.EntryPoint);
-        }
-
-        var jsArgs = liveArgs is not null
-            ? liveArgs.Select(a => a is not null ? JsValue.FromObject(engine, a) : JsValue.Null).ToArray()
-            : DeserializeArgs(engine, state.ArgumentsJson);
-
-        string? completionStatus = null;
-        JsValue completionValue = JsValue.Undefined;
-
-        engine.SetValue("__wf_onDone", new ClrFunction(engine, "onDone", (_, args) =>
-        {
-            completionStatus = "fulfilled";
-            completionValue = args.Length > 0 ? args[0] : JsValue.Undefined;
-            return JsValue.Undefined;
-        }));
-
-        engine.SetValue("__wf_onFail", new ClrFunction(engine, "onFail", (_, args) =>
-        {
-            completionStatus = "rejected";
-            completionValue = args.Length > 0 ? args[0] : JsValue.Undefined;
-            return JsValue.Undefined;
-        }));
-
-        engine.SetValue("__wf_entry", entryFn);
-        engine.SetValue("__wf_args", jsArgs);
-
-        try
-        {
-            engine.Evaluate(@"
-                (async function() {
-                    try {
-                        var result = await __wf_entry.apply(null, __wf_args);
-                        __wf_onDone(result === undefined ? null : result);
-                    } catch(e) {
-                        __wf_onFail(e);
-                    }
-                })();
-            ");
-
-            engine.Advanced.ProcessTasks();
+            tracker.EnsurePendingSlotsScheduled();
         }
         catch (JournalCompatibilityException jex)
         {
             return WorkflowResult.Faulted(jex);
         }
-        catch (Jint.Runtime.JavaScriptException jsex) when (jsex.InnerException is JournalCompatibilityException jex)
+        return WorkflowResult.Completed(JsValue.Undefined);
+    }
+
+    /// <summary>
+    /// Without a SuspensionId, Resume picks what to resolve. With a value: the first pending
+    /// suspension waiting for input (no ResumeAt), then any other plain suspension. Without
+    /// a value: the timer due soonest (a sleep, retry, timed suspension, or waitForEvent
+    /// timeout), due yet or not, so a scheduler that wakes at NextResumeAt, even a little
+    /// early, resolves the right one; with no timers, the first plain suspension.
+    /// </summary>
+    private static int DefaultResumeTarget(List<JournalEntry> journal, List<int> pending, object? resumeValue)
+    {
+        static bool IsPlainSuspend(JournalEntry e) => e.Type != JournalEntry.RetryType && e.Name != WorkflowTracker.WaitForEventSuspendName;
+
+        if (resumeValue is not null)
         {
-            return WorkflowResult.Faulted(jex);
+            foreach (var slot in pending) if (IsPlainSuspend(journal[slot]) && journal[slot].ResumeAt is null) return slot;
+            foreach (var slot in pending) if (IsPlainSuspend(journal[slot])) return slot;
+            return pending[0];
         }
 
-        // continueAsNew is terminal for this run — return a fresh state.
-        if (tracker.IsContinuedAsNew)
-        {
-            var newArgsJson = JsonSerializer.Serialize<object?[]>(tracker.ContinueAsNewArgs ?? []);
-            var continuedState = new WorkflowState(
-                state.EntryPoint,
-                newArgsJson,
-                new List<JournalEntry>(),
-                Guid.NewGuid().ToString("N"),
-                _timeProvider.GetUtcNow().ToUnixTimeMilliseconds(),
-                metadata: state.Metadata,
-                parentRunId: state.RunId);
-            return WorkflowResult.ContinuedAsNew(continuedState);
-        }
+        var timer = pending
+            .Where(slot => journal[slot].ResumeAt is not null)
+            .OrderBy(slot => journal[slot].ResumeAt)
+            .Select(slot => (int?)slot)
+            .FirstOrDefault();
+        if (timer is not null) return timer.Value;
 
-        // Completion wins over suspension: Promise.race can resolve main() even
-        // when other parallel waiters are still pending. Abandon them.
-        if (string.Equals(completionStatus, "fulfilled", StringComparison.Ordinal))
-        {
-            return WorkflowResult.Completed(completionValue);
-        }
+        foreach (var slot in pending) if (IsPlainSuspend(journal[slot])) return slot;
+        return pending[0];
+    }
 
-        if (string.Equals(completionStatus, "rejected", StringComparison.Ordinal))
+    // Newest first: a waitForEvent that lost a Promise.race stays pending forever, and
+    // in a loop the newest wait is the one the script is still awaiting.
+    private static int? FindEventSlot(List<JournalEntry> journal, int? suspensionId, Func<JournalEntry, bool> accepts)
+    {
+        foreach (var slot in PendingSlots(journal).Reverse())
         {
-            return WorkflowResult.Faulted(new WorkflowFaultedException(completionValue));
-        }
-
-        if (tracker.IsSuspended)
-        {
-            var newState = new WorkflowState(
-                state.EntryPoint,
-                state.ArgumentsJson,
-                new List<JournalEntry>(tracker.NewJournal),
-                state.RunId,
-                state.StartedAtMs,
-                metadata: state.Metadata)
+            var entry = journal[slot];
+            if (suspensionId is not null && slot != suspensionId) continue;
+            // Version 2 journals don't record what the pending slot waits for.
+            var isLegacy = entry.Name.Length == 0;
+            if (entry.Type == JournalEntry.SuspendType
+                && (isLegacy || (entry.Name == WorkflowTracker.WaitForEventSuspendName && accepts(entry))))
             {
-                IsRetry = tracker.CurrentSuspension!.IsRetry
-            };
-
-            return WorkflowResult.Suspended(newState, tracker.CurrentSuspension!);
+                return slot;
+            }
         }
+        return null;
+    }
 
-        return WorkflowResult.Faulted(new InvalidOperationException(
-            "Workflow did not complete or suspend. Ensure the entry function is async."));
+    private (string Script, string EntryPoint) RequireScript([System.Runtime.CompilerServices.CallerMemberName] string caller = "")
+    {
+        if (_script is null || _entryPoint is null)
+            throw new InvalidOperationException($"Call SetScript() before {caller}(), or use the {caller}Workflow overloads that take a script.");
+        return (_script, _entryPoint);
+    }
+
+    // Sync forms: run without the caller's SynchronizationContext, so an async step that
+    // awaits without ConfigureAwait(false) can't deadlock a blocked UI or request thread.
+    private static WorkflowResult Wait(Func<Task<WorkflowResult>> run)
+    {
+        var context = SynchronizationContext.Current;
+        SynchronizationContext.SetSynchronizationContext(null);
+        try
+        {
+            return run().GetAwaiter().GetResult();
         }
         finally
         {
-            _currentTracker = null;
+            SynchronizationContext.SetSynchronizationContext(context);
         }
+    }
+
+    private static IEnumerable<int> PendingSlots(List<JournalEntry> journal)
+    {
+        for (var slot = 0; slot < journal.Count; slot++)
+        {
+            if (journal[slot].IsPending && journal[slot].Type is JournalEntry.SuspendType or JournalEntry.RetryType)
+                yield return slot;
+        }
+    }
+
+    private static bool IsLegacy(WorkflowState state) => state.Version < 3;
+
+    private async Task<WorkflowResult> ResumeSlotAsync(string script, WorkflowState state, List<JournalEntry> journal, int slot, object? resumeValue, WorkflowRunOptions options)
+    {
+        var legacy = IsLegacy(state);
+        var result = await ExecuteWorkflowAsync(script, PrepareResume(state, journal, slot, resumeValue), options, slot, legacyJournal: legacy).ConfigureAwait(false);
+
+        if (legacy && LegacyPendingSlot(journal, slot, result) is { } actualSlot)
+        {
+            journal = MovePendingSlot(journal, slot, actualSlot);
+            result = await ExecuteWorkflowAsync(script, PrepareResume(state, journal, actualSlot, resumeValue), options, actualSlot, legacyJournal: true).ConfigureAwait(false);
+        }
+        return result;
+    }
+
+    /// <summary>
+    /// Version 2 didn't give a pending suspension a journal entry, so a step scheduled
+    /// alongside it (e.g. <c>Promise.all([waitForEvent('x'), notify()])</c>) took the
+    /// suspension's position, and <see cref="UpgradeJournal"/> puts the placeholder at the
+    /// end. If replay then finds the suspend where the journal has that step, and nothing
+    /// has run yet, the suspension belongs at that position.
+    /// </summary>
+    private static int? LegacyPendingSlot(List<JournalEntry> journal, int slot, WorkflowResult result)
+    {
+        if (slot != journal.Count - 1 || journal[slot].Name.Length != 0) return null;
+        if (result.Status != WorkflowStatus.Faulted || result.RanSteps) return null;
+        return result.Exception is JournalCompatibilityException { EncounteredType: "suspend", ExpectedType: JournalEntry.StepType or JournalEntry.StepErrorType } jex
+               && jex.SlotIndex < slot
+            ? jex.SlotIndex
+            : null;
+    }
+
+    private static List<JournalEntry> MovePendingSlot(List<JournalEntry> journal, int from, int to)
+    {
+        var moved = new List<JournalEntry>(journal);
+        var pending = moved[from];
+        moved.RemoveAt(from);
+        moved.Insert(to, pending);
+        return moved;
+    }
+
+    /// <summary>
+    /// Bring a version 2 journal into the version 3 shape. Version 2 entries completed in
+    /// slot order, and the pending suspension wasn't recorded: it was the next slot.
+    /// </summary>
+    private static List<JournalEntry> UpgradeJournal(WorkflowState state)
+    {
+        if (state.Version >= 3) return state.Journal;
+
+        var journal = state.Journal
+            .Select((e, i) => new JournalEntry(e.Type, e.Name, e.ResultJson, seq: i, error: e.Error, code: e.Code))
+            .ToList();
+        journal.Add(new JournalEntry(state.IsRetry ? JournalEntry.RetryType : JournalEntry.SuspendType, "", null));
+        return journal;
+    }
+
+    /// <summary>
+    /// Build the state to execute for a resume, leaving the caller's <paramref name="state"/>
+    /// untouched so a failed or cancelled resume can be retried with the same object.
+    /// </summary>
+    private WorkflowState PrepareResume(WorkflowState state, List<JournalEntry> journal, int slot, object? resumeValue)
+    {
+        journal = new List<JournalEntry>(journal);
+        var entry = journal[slot];
+
+        if (entry.Type == JournalEntry.RetryType)
+        {
+            // A retry re-runs the step in its slot; there is no value to deliver.
+            journal[slot] = new JournalEntry(JournalEntry.StepType, entry.Name, null, attempt: entry.Attempt);
+        }
+        else
+        {
+            var nextSeq = journal.Max(e => e.Seq ?? -1) + 1;
+            var resumeJson = resumeValue is not null ? HostJson.Serialize(resumeValue, _hostJson) : null;
+            if (_limits.MaxResultBytes is { } max && resumeJson is not null && System.Text.Encoding.UTF8.GetByteCount(resumeJson) > max)
+                throw new ArgumentException($"The resume value is larger than the {max}-byte limit.", nameof(resumeValue));
+            journal[slot] = new JournalEntry(
+                JournalEntry.SuspendType, entry.Name, resumeJson, nextSeq, _timeProvider.GetUtcNow().ToUnixTimeMilliseconds());
+        }
+
+        return CopyState(state, journal);
+    }
+
+    private static WorkflowState CopyState(WorkflowState state, List<JournalEntry> journal) => new(
+        state.EntryPoint,
+        state.ArgumentsJson,
+        journal,
+        state.RunId,
+        state.StartedAtMs,
+        WorkflowState.CurrentVersion,
+        new Dictionary<string, string>(state.Metadata),
+        state.ParentRunId,
+        usesLiveArgs: state.UsesLiveArgs);
+
+    private async Task<WorkflowResult> ExecuteWorkflowAsync(string script, WorkflowState state, WorkflowRunOptions options, int? resumedSlot = null, bool dryRun = false, bool legacyJournal = false)
+    {
+        var cancellationToken = options.CancellationToken;
+        cancellationToken.ThrowIfCancellationRequested();
+        if (state.UsesLiveArgs && options.LiveArgs is null)
+            throw new ArgumentException("This workflow was started with WorkflowRunOptions.LiveArgs; pass them again to resume or replay it.", nameof(options));
+
+        var engine = CreateEngine(cancellationToken);
+        var tracker = new WorkflowTracker(engine, Settings(), state, cancellationToken, resumedSlot, dryRun, legacyJournal);
+        _currentTracker.Value = tracker;
+
+        try
+        {
+            InstallDeterministicBuiltins(engine, tracker, state.RunId);
+            // Created before any script code runs, from untouched built-ins.
+            var runner = engine.Evaluate(@"
+                (function() {
+                    var apply = Reflect.apply;
+                    return async function(entry, args, done, fail) {
+                        try {
+                            var result = await apply(entry, undefined, args);
+                            done(result === undefined ? null : result);
+                        } catch (e) {
+                            fail(e);
+                        }
+                    };
+                })()").AsObject();
+            InstallContinueAsNew(engine, tracker);
+            InstallConsoleSuppression(engine, tracker);
+
+            foreach (var name in _suspendFunctions.Keys)
+            {
+                engine.SetValue(name, tracker.CreateSuspendFunction(name));
+            }
+
+            foreach (var name in _stepFunctions.Keys.Concat(_asyncStepFunctions.Keys))
+            {
+                engine.SetValue(name, tracker.CreateStepFunction(name));
+            }
+
+            _postSetup?.Invoke(engine);
+
+            // A script that only parses as a module (it uses export or import) is loaded as one.
+            JsValue entryFn;
+            if (ParseAsScript(script) is { } prepared)
+            {
+                engine.Evaluate(prepared);
+                entryFn = ResolveGlobal(engine, state.EntryPoint);
+            }
+            else
+            {
+                engine.Modules.Add("__wf_main__", script);
+                var module = engine.Modules.Import("__wf_main__");
+                entryFn = module.Get(state.EntryPoint);
+            }
+
+            if (entryFn is not Jint.Native.Function.Function)
+            {
+                return WorkflowResult.Faulted(new InvalidOperationException(
+                    $"Entry point '{state.EntryPoint}' was not found or is not a function."));
+            }
+
+            var jsArgs = options.LiveArgs is { } liveArgs
+                ? liveArgs.Select(a => a is not null ? JsValue.FromObject(engine, a) : JsValue.Null).ToArray()
+                : DeserializeArgs(engine, state.ArgumentsJson);
+
+            string? completionStatus = null;
+            JsValue completionValue = JsValue.Undefined;
+
+            // Completion callbacks are passed to the runner directly, not through globals,
+            // so the script can't call or replace them.
+            var onDone = new ClrFunction(engine, "onDone", (_, args) =>
+            {
+                completionStatus ??= "fulfilled";
+                completionValue = args.Length > 0 ? args[0] : JsValue.Undefined;
+                return JsValue.Undefined;
+            });
+            var onFail = new ClrFunction(engine, "onFail", (_, args) =>
+            {
+                completionStatus ??= "rejected";
+                completionValue = args.Length > 0 ? args[0] : JsValue.Undefined;
+                return JsValue.Undefined;
+            });
+
+            try
+            {
+                runner.Call(JsValue.Undefined, [entryFn, new Jint.Native.JsArray(engine, jsArgs), onDone, onFail]);
+                engine.Advanced.ProcessTasks();
+
+                // Deliver results one at a time and let the script run until idle after
+                // each: first the ones recorded in the journal, in their recorded order,
+                // then live step results as they finish.
+                while (completionStatus is null && !tracker.IsContinuedAsNew && tracker.Fatal is null)
+                {
+                    if (!tracker.TryDeliverRecorded())
+                    {
+                        // A replay check stops once everything recorded has been delivered.
+                        if (dryRun) break;
+                        // Everything the previous run did has been re-run: from here on it's new.
+                        tracker.GoLive();
+                        if (!tracker.HasInflightSteps) break;
+                        await tracker.DeliverNextLiveAsync().ConfigureAwait(false);
+                    }
+                    // Interpreter limits apply to each activation (the code that runs in response
+                    // to one result), not to the whole replay; this also measures memory on the
+                    // thread the script is now running on.
+                    engine.Constraints.Reset();
+                    engine.Advanced.ProcessTasks();
+                }
+            }
+            catch (ContinueAsNewSignal)
+            {
+                // continueAsNew() stops the script; the result is built below.
+            }
+            catch (Exception) when (tracker.Fatal is { } fatal)
+            {
+                return WorkflowResult.Faulted(fatal, tracker.RanSteps);
+            }
+
+            // Drift and limits win over everything else, even if the script caught the error.
+            if (tracker.Fatal is { } fatalError)
+            {
+                return WorkflowResult.Faulted(fatalError, tracker.RanSteps);
+            }
+
+            if (dryRun)
+            {
+                return ReplayOutcome(state, tracker, completionStatus, completionValue);
+            }
+
+            // continueAsNew is terminal for this run — return a fresh state.
+            if (tracker.IsContinuedAsNew)
+            {
+                var newArgsJson = HostJson.Serialize(tracker.ContinueAsNewArgs ?? [], HostJson.Default);
+                var continuedState = new WorkflowState(
+                    state.EntryPoint,
+                    newArgsJson,
+                    new List<JournalEntry>(),
+                    Guid.NewGuid().ToString("N"),
+                    _timeProvider.GetUtcNow().ToUnixTimeMilliseconds(),
+                    metadata: new Dictionary<string, string>(state.Metadata),
+                    parentRunId: state.RunId);
+                if (_limits.MaxStateBytes is { } maxNext
+                    && System.Text.Encoding.UTF8.GetByteCount(continuedState.Serialize()) is var nextSize && nextSize > maxNext)
+                {
+                    return WorkflowResult.Faulted(new WorkflowLimitExceededException(
+                        $"The continueAsNew state would be {nextSize} bytes, over the limit of {maxNext}. Pass smaller arguments to continueAsNew()."));
+                }
+                return WorkflowResult.ContinuedAsNew(continuedState);
+            }
+
+            // Completion wins over suspension: Promise.race can resolve main() even
+            // when other parallel waiters are still pending. Abandon them.
+            if (completionStatus == "fulfilled")
+            {
+                return WorkflowResult.Completed(completionValue);
+            }
+
+            if (completionStatus == "rejected")
+            {
+                return WorkflowResult.Faulted(new WorkflowFaultedException(completionValue));
+            }
+
+            var suspensions = tracker.PendingSuspensions;
+            if (suspensions.Count > 0)
+            {
+                try
+                {
+                    tracker.EnsurePendingSlotsScheduled();
+                }
+                catch (JournalCompatibilityException jex)
+                {
+                    return WorkflowResult.Faulted(jex);
+                }
+
+                var newState = new WorkflowState(
+                    state.EntryPoint,
+                    state.ArgumentsJson,
+                    tracker.NewJournal,
+                    state.RunId,
+                    state.StartedAtMs,
+                    metadata: state.Metadata,
+                    parentRunId: state.ParentRunId,
+                    isRetry: suspensions[0].IsRetry,
+                    usesLiveArgs: state.UsesLiveArgs);
+
+                if (_limits.MaxStateBytes is { } maxState
+                    && System.Text.Encoding.UTF8.GetByteCount(newState.Serialize()) is var size && size > maxState)
+                {
+                    return WorkflowResult.Faulted(new WorkflowLimitExceededException(
+                        $"The workflow state would be {size} bytes, over its limit of {maxState}. Keep step results small, or use continueAsNew() to start a fresh journal."));
+                }
+
+                return WorkflowResult.Suspended(newState, suspensions);
+            }
+
+            return WorkflowResult.Faulted(new InvalidOperationException(
+                "Workflow did not complete or suspend. The entry function must be async, and every awaited promise must settle or come from a registered step or suspend function."));
+        }
+        catch (Jint.Runtime.ExecutionCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw new OperationCanceledException("The workflow run was cancelled.", cancellationToken);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            // Anything the script causes (a syntax error, an interpreter limit, an exception from
+            // a host function it called) faults the run instead of escaping Run/Resume.
+            if (tracker.Fatal is { } fatal) return WorkflowResult.Faulted(fatal, tracker.RanSteps);
+            return WorkflowResult.Faulted(ex is Jint.Runtime.JavaScriptException jsex ? new WorkflowFaultedException(jsex.Error) : ex, tracker.RanSteps);
+        }
+        finally
+        {
+            await tracker.DrainAsync().ConfigureAwait(false);
+            _currentTracker.Value = null;
+        }
+    }
+
+    private static Prepared<Acornima.Ast.Script>? ParseAsScript(string script)
+    {
+        try
+        {
+            return Engine.PrepareScript(script);
+        }
+        catch (Exception) when (IsModuleSource(script))
+        {
+            return null;
+        }
+    }
+
+    private static bool IsModuleSource(string script)
+    {
+        try
+        {
+            Engine.PrepareModule(script);
+            return true;
+        }
+        catch (Exception)
+        {
+            // Neither parses: evaluate it as a script so the script's syntax error is reported.
+            return false;
+        }
+    }
+
+    // GetValue only sees properties of the global object; `const main = async () => ...` and
+    // `let` bindings live in the global lexical scope, so look those up by evaluating the name.
+    private static JsValue ResolveGlobal(Engine engine, string name)
+    {
+        var value = engine.GetValue(name);
+        if (!value.IsUndefined() || !System.Text.RegularExpressions.Regex.IsMatch(name, @"^[A-Za-z_$][A-Za-z0-9_$]*$")) return value;
+        return engine.Evaluate($"typeof {name} === 'undefined' ? undefined : {name}");
     }
 
     private static void InstallContinueAsNew(Engine engine, WorkflowTracker tracker)
     {
         engine.SetValue("continueAsNew", new ClrFunction(engine, "continueAsNew", (_, args) =>
         {
-            tracker.SignalContinueAsNew(WorkflowTracker.ConvertArgsPublic(args));
-            // Return a pending promise so the caller's await never resolves;
-            // ExecuteWorkflow observes IsContinuedAsNew and short-circuits.
-            return engine.Advanced.RegisterPromise().Promise;
+            tracker.SignalContinueAsNew(WorkflowTracker.ConvertArgsToClr(args));
+            // Stop the script here, awaited or not, so nothing after the call runs.
+            throw new ContinueAsNewSignal();
         }));
     }
 
-    private void InstallDeterministicBuiltins(Engine engine, WorkflowTracker tracker, string runId, long startedAtMs)
+    private static void InstallDeterministicBuiltins(Engine engine, WorkflowTracker tracker, string runId)
     {
-        var nowFn = new ClrFunction(engine, "__wf_now", (_, _) =>
-        {
-            if (tracker.IsReplaying)
-                return JsValue.FromObject(engine, startedAtMs);
-            return JsValue.FromObject(engine, _timeProvider.GetUtcNow().ToUnixTimeMilliseconds());
-        });
+        // Workflow time, not wall-clock time: the start time, then the time of the
+        // result the script is currently running in response to. Replay sees the same values.
+        var nowFn = new ClrFunction(engine, "__wf_now", (_, _) => JsValue.FromObject(engine, tracker.NowMs));
         engine.SetValue("__wf_now", nowFn);
 
-        var seed = runId.GetHashCode();
+        var seed = StableSeed(runId);
         engine.Evaluate($@"
             (function() {{
                 var __OrigDate = Date;
                 var __wf_seed = {seed};
 
                 function WorkflowDate() {{
+                    // Called without new, Date() returns a string, as the built-in does.
+                    if (!new.target) return new __OrigDate(__wf_now()).toString();
                     if (arguments.length === 0) {{
                         return new __OrigDate(__wf_now());
                     }}
@@ -614,6 +1022,9 @@ public sealed class WorkflowEngine
                 }}
                 WorkflowDate.prototype = __OrigDate.prototype;
                 WorkflowDate.now = function() {{ return __wf_now(); }};
+                // Close the ways back to the real clock through the original constructor.
+                Object.defineProperty(__OrigDate.prototype, 'constructor', {{ value: WorkflowDate, writable: true, configurable: true }});
+                __OrigDate.now = WorkflowDate.now;
                 WorkflowDate.parse = __OrigDate.parse;
                 WorkflowDate.UTC = __OrigDate.UTC;
                 Date = WorkflowDate;
@@ -626,6 +1037,24 @@ public sealed class WorkflowEngine
                 }};
             }})();
         ");
+    }
+
+    /// <summary>
+    /// FNV-1a over the run id's UTF-8 bytes. Unlike <see cref="string.GetHashCode()"/>,
+    /// which .NET randomizes per process, this gives the same <c>Math.random</c>
+    /// sequence when a workflow resumes in another process. Never returns 0, which
+    /// would stall the xorshift generator.
+    /// </summary>
+    internal static int StableSeed(string runId)
+    {
+        var hash = 2166136261u;
+        foreach (var b in System.Text.Encoding.UTF8.GetBytes(runId))
+        {
+            hash ^= b;
+            hash *= 16777619u;
+        }
+        var seed = unchecked((int)hash);
+        return seed == 0 ? 0x5EED : seed;
     }
 
     private static void InstallConsoleSuppression(Engine engine, WorkflowTracker tracker)
@@ -686,16 +1115,16 @@ public sealed class WorkflowEngine
         return engine;
     }
 
+    // Use Jint's JSON implementation directly rather than the script's JSON global,
+    // so a script that reassigns JSON.parse/JSON.stringify can't alter its journal.
     internal static JsValue ParseJsonToJsValue(Engine engine, string json)
     {
-        engine.SetValue("__wf_json", json);
-        return engine.Evaluate("JSON.parse(__wf_json)");
+        return new Jint.Native.Json.JsonParser(engine).Parse(json);
     }
 
     internal static string? JsValueToJson(Engine engine, JsValue value)
     {
-        engine.SetValue("__wf_val", value);
-        var result = engine.Evaluate("JSON.stringify(__wf_val)");
+        var result = new Jint.Native.Json.JsonSerializer(engine).Serialize(value);
         return result.IsUndefined() ? null : result.AsString();
     }
 

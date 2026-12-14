@@ -1,0 +1,1363 @@
+[
+  {
+    "Scenario": "sleep-chain",
+    "Version": "0.2.0",
+    "Checkpoints": [
+      {
+        "K": 0,
+        "StateJson": "{\u0022version\u0022:2,\u0022entryPoint\u0022:\u0022main\u0022,\u0022argumentsJson\u0022:\u0022[]\u0022,\u0022journal\u0022:[{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022mark\u0022,\u0022resultJson\u0022:\u0022\\u0022a\\u0022\u0022}],\u0022runId\u0022:\u0022e5cb3dda4eb14f80b9feb1e02fd3feca\u0022,\u0022startedAtMs\u0022:1749988800000,\u0022metadata\u0022:{\u0022tenant\u0022:\u0022acme\u0022}}",
+        "ClockMs": 1749988800000,
+        "ActionAtMs": 1749992400000,
+        "LogCount": 1,
+        "Suspension": "sleep"
+      },
+      {
+        "K": 1,
+        "StateJson": "{\u0022version\u0022:2,\u0022entryPoint\u0022:\u0022main\u0022,\u0022argumentsJson\u0022:\u0022[]\u0022,\u0022journal\u0022:[{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022mark\u0022,\u0022resultJson\u0022:\u0022\\u0022a\\u0022\u0022},{\u0022type\u0022:\u0022suspend\u0022,\u0022name\u0022:\u0022\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022mark\u0022,\u0022resultJson\u0022:\u0022\\u0022b\\u0022\u0022}],\u0022runId\u0022:\u0022e5cb3dda4eb14f80b9feb1e02fd3feca\u0022,\u0022startedAtMs\u0022:1749988800000,\u0022metadata\u0022:{\u0022tenant\u0022:\u0022acme\u0022}}",
+        "ClockMs": 1749992400000,
+        "ActionAtMs": 1749999600000,
+        "LogCount": 2,
+        "Suspension": "sleep"
+      },
+      {
+        "K": 2,
+        "StateJson": "{\u0022version\u0022:2,\u0022entryPoint\u0022:\u0022main\u0022,\u0022argumentsJson\u0022:\u0022[]\u0022,\u0022journal\u0022:[{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022mark\u0022,\u0022resultJson\u0022:\u0022\\u0022a\\u0022\u0022},{\u0022type\u0022:\u0022suspend\u0022,\u0022name\u0022:\u0022\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022mark\u0022,\u0022resultJson\u0022:\u0022\\u0022b\\u0022\u0022},{\u0022type\u0022:\u0022suspend\u0022,\u0022name\u0022:\u0022\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022mark\u0022,\u0022resultJson\u0022:\u0022\\u0022c\\u0022\u0022}],\u0022runId\u0022:\u0022e5cb3dda4eb14f80b9feb1e02fd3feca\u0022,\u0022startedAtMs\u0022:1749988800000,\u0022metadata\u0022:{\u0022tenant\u0022:\u0022acme\u0022}}",
+        "ClockMs": 1749999600000,
+        "ActionAtMs": 1749999660000,
+        "LogCount": 3,
+        "Suspension": "sleep"
+      }
+    ],
+    "Final": "Completed:done",
+    "FinalError": null,
+    "Log": [
+      "mark[\u0022a\u0022]",
+      "mark[\u0022b\u0022]",
+      "mark[\u0022c\u0022]"
+    ]
+  },
+  {
+    "Scenario": "approve-branch-true",
+    "Version": "0.2.0",
+    "Checkpoints": [
+      {
+        "K": 0,
+        "StateJson": "{\u0022version\u0022:2,\u0022entryPoint\u0022:\u0022main\u0022,\u0022argumentsJson\u0022:\u0022[\\u0022ORD-1\\u0022]\u0022,\u0022journal\u0022:[{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022load\u0022,\u0022resultJson\u0022:\u0022{\\u0022id\\u0022:\\u0022ORD-1\\u0022,\\u0022total\\u0022:42.5,\\u0022items\\u0022:[\\u0022a\\u0022,\\u0022b\\u0022]}\u0022}],\u0022runId\u0022:\u0022f78a833a72d74af5b9bce28a81d46a11\u0022,\u0022startedAtMs\u0022:1749988800000,\u0022metadata\u0022:{\u0022tenant\u0022:\u0022acme\u0022}}",
+        "ClockMs": 1749988800000,
+        "ActionAtMs": 1749988860000,
+        "LogCount": 1,
+        "Suspension": "approve"
+      }
+    ],
+    "Final": "Completed:charged 42.5",
+    "FinalError": null,
+    "Log": [
+      "load[\u0022ORD-1\u0022]",
+      "charge[42.5]"
+    ]
+  },
+  {
+    "Scenario": "approve-branch-false",
+    "Version": "0.2.0",
+    "Checkpoints": [
+      {
+        "K": 0,
+        "StateJson": "{\u0022version\u0022:2,\u0022entryPoint\u0022:\u0022main\u0022,\u0022argumentsJson\u0022:\u0022[\\u0022ORD-2\\u0022]\u0022,\u0022journal\u0022:[{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022load\u0022,\u0022resultJson\u0022:\u0022{\\u0022id\\u0022:\\u0022ORD-2\\u0022,\\u0022total\\u0022:42.5,\\u0022items\\u0022:[\\u0022a\\u0022,\\u0022b\\u0022]}\u0022}],\u0022runId\u0022:\u0022e4a729c2b25b478f92fab95791a3ce10\u0022,\u0022startedAtMs\u0022:1749988800000,\u0022metadata\u0022:{\u0022tenant\u0022:\u0022acme\u0022}}",
+        "ClockMs": 1749988800000,
+        "ActionAtMs": 1749988860000,
+        "LogCount": 1,
+        "Suspension": "approve"
+      }
+    ],
+    "Final": "Completed:rejected",
+    "FinalError": null,
+    "Log": [
+      "load[\u0022ORD-2\u0022]",
+      "mark[\u0022rejected\u0022]"
+    ]
+  },
+  {
+    "Scenario": "loop-of-asks",
+    "Version": "0.2.0",
+    "Checkpoints": [
+      {
+        "K": 0,
+        "StateJson": "{\u0022version\u0022:2,\u0022entryPoint\u0022:\u0022main\u0022,\u0022argumentsJson\u0022:\u0022[]\u0022,\u0022journal\u0022:[],\u0022runId\u0022:\u0022c1586816b2634201a1d8846251e98103\u0022,\u0022startedAtMs\u0022:1749988800000,\u0022metadata\u0022:{\u0022tenant\u0022:\u0022acme\u0022}}",
+        "ClockMs": 1749988800000,
+        "ActionAtMs": 1749988860000,
+        "LogCount": 0,
+        "Suspension": "ask"
+      },
+      {
+        "K": 1,
+        "StateJson": "{\u0022version\u0022:2,\u0022entryPoint\u0022:\u0022main\u0022,\u0022argumentsJson\u0022:\u0022[]\u0022,\u0022journal\u0022:[{\u0022type\u0022:\u0022suspend\u0022,\u0022name\u0022:\u0022\u0022,\u0022resultJson\u0022:\u00221\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022mark\u0022,\u0022resultJson\u0022:\u00220\u0022}],\u0022runId\u0022:\u0022c1586816b2634201a1d8846251e98103\u0022,\u0022startedAtMs\u0022:1749988800000,\u0022metadata\u0022:{\u0022tenant\u0022:\u0022acme\u0022}}",
+        "ClockMs": 1749988860000,
+        "ActionAtMs": 1749988920000,
+        "LogCount": 1,
+        "Suspension": "ask"
+      },
+      {
+        "K": 2,
+        "StateJson": "{\u0022version\u0022:2,\u0022entryPoint\u0022:\u0022main\u0022,\u0022argumentsJson\u0022:\u0022[]\u0022,\u0022journal\u0022:[{\u0022type\u0022:\u0022suspend\u0022,\u0022name\u0022:\u0022\u0022,\u0022resultJson\u0022:\u00221\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022mark\u0022,\u0022resultJson\u0022:\u00220\u0022},{\u0022type\u0022:\u0022suspend\u0022,\u0022name\u0022:\u0022\u0022,\u0022resultJson\u0022:\u002210\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022mark\u0022,\u0022resultJson\u0022:\u00221\u0022}],\u0022runId\u0022:\u0022c1586816b2634201a1d8846251e98103\u0022,\u0022startedAtMs\u0022:1749988800000,\u0022metadata\u0022:{\u0022tenant\u0022:\u0022acme\u0022}}",
+        "ClockMs": 1749988920000,
+        "ActionAtMs": 1749988980000,
+        "LogCount": 2,
+        "Suspension": "ask"
+      },
+      {
+        "K": 3,
+        "StateJson": "{\u0022version\u0022:2,\u0022entryPoint\u0022:\u0022main\u0022,\u0022argumentsJson\u0022:\u0022[]\u0022,\u0022journal\u0022:[{\u0022type\u0022:\u0022suspend\u0022,\u0022name\u0022:\u0022\u0022,\u0022resultJson\u0022:\u00221\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022mark\u0022,\u0022resultJson\u0022:\u00220\u0022},{\u0022type\u0022:\u0022suspend\u0022,\u0022name\u0022:\u0022\u0022,\u0022resultJson\u0022:\u002210\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022mark\u0022,\u0022resultJson\u0022:\u00221\u0022},{\u0022type\u0022:\u0022suspend\u0022,\u0022name\u0022:\u0022\u0022,\u0022resultJson\u0022:\u0022100\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022mark\u0022,\u0022resultJson\u0022:\u00222\u0022}],\u0022runId\u0022:\u0022c1586816b2634201a1d8846251e98103\u0022,\u0022startedAtMs\u0022:1749988800000,\u0022metadata\u0022:{\u0022tenant\u0022:\u0022acme\u0022}}",
+        "ClockMs": 1749988980000,
+        "ActionAtMs": 1749989040000,
+        "LogCount": 3,
+        "Suspension": "ask"
+      }
+    ],
+    "Final": "Completed:total=1111",
+    "FinalError": null,
+    "Log": [
+      "mark[0]",
+      "mark[1]",
+      "mark[2]",
+      "mark[3]"
+    ]
+  },
+  {
+    "Scenario": "steps-in-loop-then-sleep",
+    "Version": "0.2.0",
+    "Checkpoints": [
+      {
+        "K": 0,
+        "StateJson": "{\u0022version\u0022:2,\u0022entryPoint\u0022:\u0022main\u0022,\u0022argumentsJson\u0022:\u0022[]\u0022,\u0022journal\u0022:[{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u00220\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u00222\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u00224\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u00226\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u00228\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u002210\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u002212\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u002214\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u002216\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u002218\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u002220\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u002222\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u002224\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u002226\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u002228\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u002230\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u002232\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u002234\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u002236\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u002238\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u002240\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u002242\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u002244\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u002246\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u002248\u0022}],\u0022runId\u0022:\u00221312698386204b77b0d2edca009f379a\u0022,\u0022startedAtMs\u0022:1749988800000,\u0022metadata\u0022:{\u0022tenant\u0022:\u0022acme\u0022}}",
+        "ClockMs": 1749988800000,
+        "ActionAtMs": 1750075200000,
+        "LogCount": 25,
+        "Suspension": "sleep"
+      }
+    ],
+    "Final": "Completed:0,2,4,6,8,10,12,14,16,18,20,22,24,26,28,30,32,34,36,38,40,42,44,46,48",
+    "FinalError": null,
+    "Log": [
+      "echo[0]",
+      "echo[2]",
+      "echo[4]",
+      "echo[6]",
+      "echo[8]",
+      "echo[10]",
+      "echo[12]",
+      "echo[14]",
+      "echo[16]",
+      "echo[18]",
+      "echo[20]",
+      "echo[22]",
+      "echo[24]",
+      "echo[26]",
+      "echo[28]",
+      "echo[30]",
+      "echo[32]",
+      "echo[34]",
+      "echo[36]",
+      "echo[38]",
+      "echo[40]",
+      "echo[42]",
+      "echo[44]",
+      "echo[46]",
+      "echo[48]"
+    ]
+  },
+  {
+    "Scenario": "nested-helper",
+    "Version": "0.2.0",
+    "Checkpoints": [
+      {
+        "K": 0,
+        "StateJson": "{\u0022version\u0022:2,\u0022entryPoint\u0022:\u0022main\u0022,\u0022argumentsJson\u0022:\u0022[]\u0022,\u0022journal\u0022:[{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u00221\u0022}],\u0022runId\u0022:\u0022924c89a24fd34800be53b25214636f48\u0022,\u0022startedAtMs\u0022:1749988800000,\u0022metadata\u0022:{\u0022tenant\u0022:\u0022acme\u0022}}",
+        "ClockMs": 1749988800000,
+        "ActionAtMs": 1750248000000,
+        "LogCount": 1,
+        "Suspension": "sleep"
+      },
+      {
+        "K": 1,
+        "StateJson": "{\u0022version\u0022:2,\u0022entryPoint\u0022:\u0022main\u0022,\u0022argumentsJson\u0022:\u0022[]\u0022,\u0022journal\u0022:[{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u00221\u0022},{\u0022type\u0022:\u0022suspend\u0022,\u0022name\u0022:\u0022\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u00222\u0022}],\u0022runId\u0022:\u0022924c89a24fd34800be53b25214636f48\u0022,\u0022startedAtMs\u0022:1749988800000,\u0022metadata\u0022:{\u0022tenant\u0022:\u0022acme\u0022}}",
+        "ClockMs": 1750248000000,
+        "ActionAtMs": 1750507200000,
+        "LogCount": 2,
+        "Suspension": "sleep"
+      }
+    ],
+    "Final": "Completed:2:3",
+    "FinalError": null,
+    "Log": [
+      "echo[1]",
+      "echo[2]"
+    ]
+  },
+  {
+    "Scenario": "caught-step-error-then-sleep",
+    "Version": "0.2.0",
+    "Checkpoints": [
+      {
+        "K": 0,
+        "StateJson": "{\u0022version\u0022:2,\u0022entryPoint\u0022:\u0022main\u0022,\u0022argumentsJson\u0022:\u0022[]\u0022,\u0022journal\u0022:[{\u0022type\u0022:\u0022step_error\u0022,\u0022name\u0022:\u0022fail\u0022,\u0022resultJson\u0022:\u0022boom: db\u0022}],\u0022runId\u0022:\u00229406c53f853d4f789ab23570292b625d\u0022,\u0022startedAtMs\u0022:1749988800000,\u0022metadata\u0022:{\u0022tenant\u0022:\u0022acme\u0022}}",
+        "ClockMs": 1749988800000,
+        "ActionAtMs": 1749992400000,
+        "LogCount": 1,
+        "Suspension": "sleep"
+      }
+    ],
+    "Final": "Threw:JavaScriptException",
+    "FinalError": "Unexpected token \u0027b\u0027 in JSON at position 0",
+    "Log": [
+      "fail[\u0022db\u0022]"
+    ]
+  },
+  {
+    "Scenario": "try-finally-around-suspend",
+    "Version": "0.2.0",
+    "Checkpoints": [
+      {
+        "K": 0,
+        "StateJson": "{\u0022version\u0022:2,\u0022entryPoint\u0022:\u0022main\u0022,\u0022argumentsJson\u0022:\u0022[]\u0022,\u0022journal\u0022:[],\u0022runId\u0022:\u0022270f180d6bc34c0ea98e0dd4308e001e\u0022,\u0022startedAtMs\u0022:1749988800000,\u0022metadata\u0022:{\u0022tenant\u0022:\u0022acme\u0022}}",
+        "ClockMs": 1749988800000,
+        "ActionAtMs": 1749988860000,
+        "LogCount": 0,
+        "Suspension": "ask"
+      }
+    ],
+    "Final": "Completed:answer|answer|cleanup",
+    "FinalError": null,
+    "Log": [
+      "mark[\u0022cleanup\u0022]"
+    ]
+  },
+  {
+    "Scenario": "weird-result-values",
+    "Version": "0.2.0",
+    "Checkpoints": [
+      {
+        "K": 0,
+        "StateJson": "{\u0022version\u0022:2,\u0022entryPoint\u0022:\u0022main\u0022,\u0022argumentsJson\u0022:\u0022[]\u0022,\u0022journal\u0022:[{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022weird\u0022,\u0022resultJson\u0022:\u0022{\\u0022q\\u0022:\\u0022she said \\\\\\u0022hi\\\\\\u0022\\\\n\\\\ttab \\\\\\\\ back \\u003C/script\\u003E\\u0022,\\u0022u\\u0022:\\u0022h\\u00E9llo \\u4E16\\u754C \\uD83C\\uDF89 \\u2028\\u0022,\\u0022n\\u0022:null,\\u0022arr\\u0022:[1,2.5,-1e-7,9007199254740991,true,null,\\u0022\\u0022],\\u0022json\\u0022:\\u0022{\\\\\\u0022a\\\\\\u0022:1}\\u0022,\\u0022resultJson\\u0022:\\u0022x\\u0022,\\u0022nested\\u0022:{\\u0022deep\\u0022:{\\u0022x\\u0022:1}}}\u0022}],\u0022runId\u0022:\u0022bf05366534d84ab8940ecca4bf0b0ad5\u0022,\u0022startedAtMs\u0022:1749988800000,\u0022metadata\u0022:{\u0022tenant\u0022:\u0022acme\u0022}}",
+        "ClockMs": 1749988800000,
+        "ActionAtMs": 1749988801000,
+        "LogCount": 1,
+        "Suspension": "sleep"
+      }
+    ],
+    "Final": "Threw:JavaScriptException",
+    "FinalError": "Unexpected end of JSON input at position 66",
+    "Log": [
+      "weird[]"
+    ]
+  },
+  {
+    "Scenario": "json-looking-string-result",
+    "Version": "0.2.0",
+    "Checkpoints": [
+      {
+        "K": 0,
+        "StateJson": "{\u0022version\u0022:2,\u0022entryPoint\u0022:\u0022main\u0022,\u0022argumentsJson\u0022:\u0022[]\u0022,\u0022journal\u0022:[{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022jsonString\u0022,\u0022resultJson\u0022:\u0022\\u0022{\\\\\\u0022looks\\\\\\u0022:\\\\\\u0022like json\\\\\\u0022}\\u0022\u0022}],\u0022runId\u0022:\u00228ba22576b87943148913411936bad903\u0022,\u0022startedAtMs\u0022:1749988800000,\u0022metadata\u0022:{\u0022tenant\u0022:\u0022acme\u0022}}",
+        "ClockMs": 1749988800000,
+        "ActionAtMs": 1749988801000,
+        "LogCount": 1,
+        "Suspension": "sleep"
+      }
+    ],
+    "Final": "Completed:string:{\u0022looks\u0022:\u0022like json\u0022}",
+    "FinalError": null,
+    "Log": [
+      "jsonString[]"
+    ]
+  },
+  {
+    "Scenario": "null-result",
+    "Version": "0.2.0",
+    "Checkpoints": [
+      {
+        "K": 0,
+        "StateJson": "{\u0022version\u0022:2,\u0022entryPoint\u0022:\u0022main\u0022,\u0022argumentsJson\u0022:\u0022[]\u0022,\u0022journal\u0022:[{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022nothing\u0022,\u0022resultJson\u0022:\u0022null\u0022}],\u0022runId\u0022:\u002200bfac21e875497ab656e85e81c40043\u0022,\u0022startedAtMs\u0022:1749988800000,\u0022metadata\u0022:{\u0022tenant\u0022:\u0022acme\u0022}}",
+        "ClockMs": 1749988800000,
+        "ActionAtMs": 1749988801000,
+        "LogCount": 1,
+        "Suspension": "sleep"
+      }
+    ],
+    "Final": "Completed:null:object",
+    "FinalError": null,
+    "Log": [
+      "nothing[]"
+    ]
+  },
+  {
+    "Scenario": "numbers-result",
+    "Version": "0.2.0",
+    "Checkpoints": [
+      {
+        "K": 0,
+        "StateJson": "{\u0022version\u0022:2,\u0022entryPoint\u0022:\u0022main\u0022,\u0022argumentsJson\u0022:\u0022[]\u0022,\u0022journal\u0022:[{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022numbers\u0022,\u0022resultJson\u0022:\u0022[0,-5,3.14159,1e\\u002B21,9223372036854776000,0]\u0022}],\u0022runId\u0022:\u00225095cff7ac3d42c7bb129aab52e1f603\u0022,\u0022startedAtMs\u0022:1749988800000,\u0022metadata\u0022:{\u0022tenant\u0022:\u0022acme\u0022}}",
+        "ClockMs": 1749988800000,
+        "ActionAtMs": 1749988801000,
+        "LogCount": 1,
+        "Suspension": "sleep"
+      }
+    ],
+    "Final": "Completed:[0,-5,3.14159,1e\u002B21,9223372036854776000,0]",
+    "FinalError": null,
+    "Log": [
+      "numbers[]"
+    ]
+  },
+  {
+    "Scenario": "empties-result",
+    "Version": "0.2.0",
+    "Checkpoints": [
+      {
+        "K": 0,
+        "StateJson": "{\u0022version\u0022:2,\u0022entryPoint\u0022:\u0022main\u0022,\u0022argumentsJson\u0022:\u0022[]\u0022,\u0022journal\u0022:[{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022empties\u0022,\u0022resultJson\u0022:\u0022[\\u0022\\u0022,[],{},false,0]\u0022}],\u0022runId\u0022:\u00228be5c992445c4e8c99812829956efbf6\u0022,\u0022startedAtMs\u0022:1749988800000,\u0022metadata\u0022:{\u0022tenant\u0022:\u0022acme\u0022}}",
+        "ClockMs": 1749988800000,
+        "ActionAtMs": 1749988801000,
+        "LogCount": 1,
+        "Suspension": "sleep"
+      }
+    ],
+    "Final": "Completed:[\u0022\u0022,[],{},false,0]",
+    "FinalError": null,
+    "Log": [
+      "empties[]"
+    ]
+  },
+  {
+    "Scenario": "date-result",
+    "Version": "0.2.0",
+    "Checkpoints": [
+      {
+        "K": 0,
+        "StateJson": "{\u0022version\u0022:2,\u0022entryPoint\u0022:\u0022main\u0022,\u0022argumentsJson\u0022:\u0022[]\u0022,\u0022journal\u0022:[{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022date\u0022,\u0022resultJson\u0022:\u0022\\u00222024-02-29T23:59:59.000Z\\u0022\u0022}],\u0022runId\u0022:\u0022bd01049a3f7b4d0484d1c3c556269b6e\u0022,\u0022startedAtMs\u0022:1749988800000,\u0022metadata\u0022:{\u0022tenant\u0022:\u0022acme\u0022}}",
+        "ClockMs": 1749988800000,
+        "ActionAtMs": 1749988801000,
+        "LogCount": 1,
+        "Suspension": "sleep"
+      }
+    ],
+    "Final": "Completed:string:2024-02-29T23:59:59.000Z",
+    "FinalError": null,
+    "Log": [
+      "date[]"
+    ]
+  },
+  {
+    "Scenario": "promise-all-steps",
+    "Version": "0.2.0",
+    "Checkpoints": [
+      {
+        "K": 0,
+        "StateJson": "{\u0022version\u0022:2,\u0022entryPoint\u0022:\u0022main\u0022,\u0022argumentsJson\u0022:\u0022[]\u0022,\u0022journal\u0022:[{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u0022\\u0022a\\u0022\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u0022\\u0022b\\u0022\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022asyncEcho\u0022,\u0022resultJson\u0022:\u0022\\u0022c\\u0022\u0022}],\u0022runId\u0022:\u00226c5d01fa5cfd4e04a4b2f7c90e6d8847\u0022,\u0022startedAtMs\u0022:1749988800000,\u0022metadata\u0022:{\u0022tenant\u0022:\u0022acme\u0022}}",
+        "ClockMs": 1749988800000,
+        "ActionAtMs": 1749992400000,
+        "LogCount": 3,
+        "Suspension": "sleep"
+      }
+    ],
+    "Final": "Completed:abc",
+    "FinalError": null,
+    "Log": [
+      "echo[\u0022a\u0022]",
+      "echo[\u0022b\u0022]",
+      "asyncEcho[\u0022c\u0022]"
+    ]
+  },
+  {
+    "Scenario": "promise-all-step-and-sleep",
+    "Version": "0.2.0",
+    "Checkpoints": [
+      {
+        "K": 0,
+        "StateJson": "{\u0022version\u0022:2,\u0022entryPoint\u0022:\u0022main\u0022,\u0022argumentsJson\u0022:\u0022[]\u0022,\u0022journal\u0022:[{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022load\u0022,\u0022resultJson\u0022:\u0022{\\u0022id\\u0022:\\u0022x\\u0022,\\u0022total\\u0022:42.5,\\u0022items\\u0022:[\\u0022a\\u0022,\\u0022b\\u0022]}\u0022}],\u0022runId\u0022:\u00220fdcf01b06fd44e88b1faa88e7970d9a\u0022,\u0022startedAtMs\u0022:1749988800000,\u0022metadata\u0022:{\u0022tenant\u0022:\u0022acme\u0022}}",
+        "ClockMs": 1749988800000,
+        "ActionAtMs": 1749992400000,
+        "LogCount": 1,
+        "Suspension": "sleep"
+      }
+    ],
+    "Final": "Faulted",
+    "FinalError": "Workflow journal is incompatible with the script at slot 0. Expected step:load (from journal) but script scheduled suspend:sleep. The script was likely modified in a way that changes the sequence of awaited operations. See docs/versioning.md for safe script edits.",
+    "Log": [
+      "load[\u0022x\u0022]"
+    ]
+  },
+  {
+    "Scenario": "promise-all-two-sleeps",
+    "Version": "0.2.0",
+    "Checkpoints": [
+      {
+        "K": 0,
+        "StateJson": "{\u0022version\u0022:2,\u0022entryPoint\u0022:\u0022main\u0022,\u0022argumentsJson\u0022:\u0022[]\u0022,\u0022journal\u0022:[],\u0022runId\u0022:\u0022700e2fa79ae3441a965ec12b12c8b56e\u0022,\u0022startedAtMs\u0022:1749988800000,\u0022metadata\u0022:{\u0022tenant\u0022:\u0022acme\u0022}}",
+        "ClockMs": 1749988800000,
+        "ActionAtMs": 1749992400000,
+        "LogCount": 0,
+        "Suspension": "sleep"
+      },
+      {
+        "K": 1,
+        "StateJson": "{\u0022version\u0022:2,\u0022entryPoint\u0022:\u0022main\u0022,\u0022argumentsJson\u0022:\u0022[]\u0022,\u0022journal\u0022:[{\u0022type\u0022:\u0022suspend\u0022,\u0022name\u0022:\u0022\u0022}],\u0022runId\u0022:\u0022700e2fa79ae3441a965ec12b12c8b56e\u0022,\u0022startedAtMs\u0022:1749988800000,\u0022metadata\u0022:{\u0022tenant\u0022:\u0022acme\u0022}}",
+        "ClockMs": 1749992400000,
+        "ActionAtMs": 1749999600000,
+        "LogCount": 0,
+        "Suspension": "sleep"
+      }
+    ],
+    "Final": "Completed:done",
+    "FinalError": null,
+    "Log": [
+      "mark[\u0022after\u0022]"
+    ]
+  },
+  {
+    "Scenario": "promise-race-steps",
+    "Version": "0.2.0",
+    "Checkpoints": [
+      {
+        "K": 0,
+        "StateJson": "{\u0022version\u0022:2,\u0022entryPoint\u0022:\u0022main\u0022,\u0022argumentsJson\u0022:\u0022[]\u0022,\u0022journal\u0022:[{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u0022\\u0022first\\u0022\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u0022\\u0022second\\u0022\u0022}],\u0022runId\u0022:\u00224db0e2d10e3c4b848f284930ba33d4d5\u0022,\u0022startedAtMs\u0022:1749988800000,\u0022metadata\u0022:{\u0022tenant\u0022:\u0022acme\u0022}}",
+        "ClockMs": 1749988800000,
+        "ActionAtMs": 1749992400000,
+        "LogCount": 2,
+        "Suspension": "sleep"
+      }
+    ],
+    "Final": "Completed:first",
+    "FinalError": null,
+    "Log": [
+      "echo[\u0022first\u0022]",
+      "echo[\u0022second\u0022]"
+    ]
+  },
+  {
+    "Scenario": "race-approve-vs-sleep",
+    "Version": "0.2.0",
+    "Checkpoints": [
+      {
+        "K": 0,
+        "StateJson": "{\u0022version\u0022:2,\u0022entryPoint\u0022:\u0022main\u0022,\u0022argumentsJson\u0022:\u0022[]\u0022,\u0022journal\u0022:[],\u0022runId\u0022:\u00223499f7cf37b3436b816cd3c35f653ef7\u0022,\u0022startedAtMs\u0022:1749988800000,\u0022metadata\u0022:{\u0022tenant\u0022:\u0022acme\u0022}}",
+        "ClockMs": 1749988800000,
+        "ActionAtMs": 1749988860000,
+        "LogCount": 0,
+        "Suspension": "approve"
+      }
+    ],
+    "Final": "Faulted",
+    "FinalError": "TypeError: Property \u0027then\u0027 of object is not a function",
+    "Log": []
+  },
+  {
+    "Scenario": "unawaited-step-before-sleep",
+    "Version": "0.2.0",
+    "Checkpoints": [
+      {
+        "K": 0,
+        "StateJson": "{\u0022version\u0022:2,\u0022entryPoint\u0022:\u0022main\u0022,\u0022argumentsJson\u0022:\u0022[]\u0022,\u0022journal\u0022:[{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022mark\u0022,\u0022resultJson\u0022:\u0022\\u0022fire-and-forget\\u0022\u0022}],\u0022runId\u0022:\u00221ca8b86833e34caea7a8ff3b1c98d285\u0022,\u0022startedAtMs\u0022:1749988800000,\u0022metadata\u0022:{\u0022tenant\u0022:\u0022acme\u0022}}",
+        "ClockMs": 1749988800000,
+        "ActionAtMs": 1749992400000,
+        "LogCount": 1,
+        "Suspension": "sleep"
+      }
+    ],
+    "Final": "Completed:after",
+    "FinalError": null,
+    "Log": [
+      "mark[\u0022fire-and-forget\u0022]",
+      "echo[\u0022after\u0022]"
+    ]
+  },
+  {
+    "Scenario": "step-inside-then-of-sleep",
+    "Version": "0.2.0",
+    "Checkpoints": [
+      {
+        "K": 0,
+        "StateJson": "{\u0022version\u0022:2,\u0022entryPoint\u0022:\u0022main\u0022,\u0022argumentsJson\u0022:\u0022[]\u0022,\u0022journal\u0022:[],\u0022runId\u0022:\u0022512944617056424bb38ae4cd2964f3aa\u0022,\u0022startedAtMs\u0022:1749988800000,\u0022metadata\u0022:{\u0022tenant\u0022:\u0022acme\u0022}}",
+        "ClockMs": 1749988800000,
+        "ActionAtMs": 1749992400000,
+        "LogCount": 0,
+        "Suspension": "sleep"
+      }
+    ],
+    "Final": "Completed:null",
+    "FinalError": null,
+    "Log": []
+  },
+  {
+    "Scenario": "many-steps-then-sleep",
+    "Version": "0.2.0",
+    "Checkpoints": [
+      {
+        "K": 0,
+        "StateJson": "{\u0022version\u0022:2,\u0022entryPoint\u0022:\u0022main\u0022,\u0022argumentsJson\u0022:\u0022[]\u0022,\u0022journal\u0022:[{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u00220\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u00221\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u00222\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u00223\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u00224\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u00225\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u00226\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u00227\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u00228\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u00229\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u002210\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u002211\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u002212\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u002213\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u002214\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u002215\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u002216\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u002217\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u002218\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u002219\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u002220\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u002221\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u002222\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u002223\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u002224\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u002225\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u002226\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u002227\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u002228\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u002229\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u002230\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u002231\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u002232\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u002233\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u002234\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u002235\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u002236\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u002237\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u002238\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u002239\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u002240\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u002241\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u002242\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u002243\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u002244\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u002245\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u002246\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u002247\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u002248\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u002249\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u002250\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u002251\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u002252\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u002253\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u002254\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u002255\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u002256\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u002257\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u002258\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u002259\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u002260\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u002261\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u002262\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u002263\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u002264\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u002265\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u002266\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u002267\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u002268\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u002269\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u002270\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u002271\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u002272\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u002273\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u002274\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u002275\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u002276\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u002277\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u002278\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u002279\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u002280\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u002281\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u002282\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u002283\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u002284\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u002285\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u002286\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u002287\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u002288\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u002289\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u002290\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u002291\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u002292\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u002293\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u002294\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u002295\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u002296\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u002297\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u002298\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u002299\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u0022100\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u0022101\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u0022102\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u0022103\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u0022104\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u0022105\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u0022106\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u0022107\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u0022108\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u0022109\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u0022110\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u0022111\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u0022112\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u0022113\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u0022114\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u0022115\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u0022116\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u0022117\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u0022118\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u0022119\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u0022120\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u0022121\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u0022122\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u0022123\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u0022124\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u0022125\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u0022126\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u0022127\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u0022128\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u0022129\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u0022130\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u0022131\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u0022132\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u0022133\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u0022134\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u0022135\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u0022136\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u0022137\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u0022138\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u0022139\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u0022140\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u0022141\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u0022142\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u0022143\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u0022144\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u0022145\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u0022146\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u0022147\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u0022148\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u0022149\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u0022150\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u0022151\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u0022152\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u0022153\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u0022154\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u0022155\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u0022156\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u0022157\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u0022158\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u0022159\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u0022160\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u0022161\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u0022162\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u0022163\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u0022164\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u0022165\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u0022166\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u0022167\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u0022168\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u0022169\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u0022170\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u0022171\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u0022172\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u0022173\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u0022174\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u0022175\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u0022176\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u0022177\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u0022178\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u0022179\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u0022180\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u0022181\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u0022182\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u0022183\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u0022184\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u0022185\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u0022186\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u0022187\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u0022188\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u0022189\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u0022190\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u0022191\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u0022192\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u0022193\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u0022194\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u0022195\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u0022196\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u0022197\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u0022198\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u0022199\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u0022200\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u0022201\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u0022202\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u0022203\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u0022204\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u0022205\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u0022206\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u0022207\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u0022208\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u0022209\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u0022210\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u0022211\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u0022212\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u0022213\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u0022214\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u0022215\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u0022216\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u0022217\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u0022218\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u0022219\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u0022220\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u0022221\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u0022222\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u0022223\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u0022224\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u0022225\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u0022226\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u0022227\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u0022228\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u0022229\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u0022230\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u0022231\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u0022232\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u0022233\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u0022234\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u0022235\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u0022236\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u0022237\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u0022238\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u0022239\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u0022240\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u0022241\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u0022242\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u0022243\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u0022244\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u0022245\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u0022246\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u0022247\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u0022248\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u0022249\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u0022250\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u0022251\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u0022252\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u0022253\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u0022254\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u0022255\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u0022256\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u0022257\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u0022258\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u0022259\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u0022260\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u0022261\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u0022262\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u0022263\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u0022264\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u0022265\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u0022266\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u0022267\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u0022268\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u0022269\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u0022270\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u0022271\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u0022272\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u0022273\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u0022274\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u0022275\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u0022276\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u0022277\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u0022278\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u0022279\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u0022280\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u0022281\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u0022282\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u0022283\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u0022284\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u0022285\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u0022286\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u0022287\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u0022288\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u0022289\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u0022290\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u0022291\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u0022292\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u0022293\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u0022294\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u0022295\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u0022296\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u0022297\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u0022298\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u0022299\u0022}],\u0022runId\u0022:\u0022bd1ea9252ec346af905746c58fa6a9d0\u0022,\u0022startedAtMs\u0022:1749988800000,\u0022metadata\u0022:{\u0022tenant\u0022:\u0022acme\u0022}}",
+        "ClockMs": 1749988800000,
+        "ActionAtMs": 1749992400000,
+        "LogCount": 300,
+        "Suspension": "sleep"
+      }
+    ],
+    "Final": "Completed:sum=44895",
+    "FinalError": null,
+    "Log": [
+      "echo[0]",
+      "echo[1]",
+      "echo[2]",
+      "echo[3]",
+      "echo[4]",
+      "echo[5]",
+      "echo[6]",
+      "echo[7]",
+      "echo[8]",
+      "echo[9]",
+      "echo[10]",
+      "echo[11]",
+      "echo[12]",
+      "echo[13]",
+      "echo[14]",
+      "echo[15]",
+      "echo[16]",
+      "echo[17]",
+      "echo[18]",
+      "echo[19]",
+      "echo[20]",
+      "echo[21]",
+      "echo[22]",
+      "echo[23]",
+      "echo[24]",
+      "echo[25]",
+      "echo[26]",
+      "echo[27]",
+      "echo[28]",
+      "echo[29]",
+      "echo[30]",
+      "echo[31]",
+      "echo[32]",
+      "echo[33]",
+      "echo[34]",
+      "echo[35]",
+      "echo[36]",
+      "echo[37]",
+      "echo[38]",
+      "echo[39]",
+      "echo[40]",
+      "echo[41]",
+      "echo[42]",
+      "echo[43]",
+      "echo[44]",
+      "echo[45]",
+      "echo[46]",
+      "echo[47]",
+      "echo[48]",
+      "echo[49]",
+      "echo[50]",
+      "echo[51]",
+      "echo[52]",
+      "echo[53]",
+      "echo[54]",
+      "echo[55]",
+      "echo[56]",
+      "echo[57]",
+      "echo[58]",
+      "echo[59]",
+      "echo[60]",
+      "echo[61]",
+      "echo[62]",
+      "echo[63]",
+      "echo[64]",
+      "echo[65]",
+      "echo[66]",
+      "echo[67]",
+      "echo[68]",
+      "echo[69]",
+      "echo[70]",
+      "echo[71]",
+      "echo[72]",
+      "echo[73]",
+      "echo[74]",
+      "echo[75]",
+      "echo[76]",
+      "echo[77]",
+      "echo[78]",
+      "echo[79]",
+      "echo[80]",
+      "echo[81]",
+      "echo[82]",
+      "echo[83]",
+      "echo[84]",
+      "echo[85]",
+      "echo[86]",
+      "echo[87]",
+      "echo[88]",
+      "echo[89]",
+      "echo[90]",
+      "echo[91]",
+      "echo[92]",
+      "echo[93]",
+      "echo[94]",
+      "echo[95]",
+      "echo[96]",
+      "echo[97]",
+      "echo[98]",
+      "echo[99]",
+      "echo[100]",
+      "echo[101]",
+      "echo[102]",
+      "echo[103]",
+      "echo[104]",
+      "echo[105]",
+      "echo[106]",
+      "echo[107]",
+      "echo[108]",
+      "echo[109]",
+      "echo[110]",
+      "echo[111]",
+      "echo[112]",
+      "echo[113]",
+      "echo[114]",
+      "echo[115]",
+      "echo[116]",
+      "echo[117]",
+      "echo[118]",
+      "echo[119]",
+      "echo[120]",
+      "echo[121]",
+      "echo[122]",
+      "echo[123]",
+      "echo[124]",
+      "echo[125]",
+      "echo[126]",
+      "echo[127]",
+      "echo[128]",
+      "echo[129]",
+      "echo[130]",
+      "echo[131]",
+      "echo[132]",
+      "echo[133]",
+      "echo[134]",
+      "echo[135]",
+      "echo[136]",
+      "echo[137]",
+      "echo[138]",
+      "echo[139]",
+      "echo[140]",
+      "echo[141]",
+      "echo[142]",
+      "echo[143]",
+      "echo[144]",
+      "echo[145]",
+      "echo[146]",
+      "echo[147]",
+      "echo[148]",
+      "echo[149]",
+      "echo[150]",
+      "echo[151]",
+      "echo[152]",
+      "echo[153]",
+      "echo[154]",
+      "echo[155]",
+      "echo[156]",
+      "echo[157]",
+      "echo[158]",
+      "echo[159]",
+      "echo[160]",
+      "echo[161]",
+      "echo[162]",
+      "echo[163]",
+      "echo[164]",
+      "echo[165]",
+      "echo[166]",
+      "echo[167]",
+      "echo[168]",
+      "echo[169]",
+      "echo[170]",
+      "echo[171]",
+      "echo[172]",
+      "echo[173]",
+      "echo[174]",
+      "echo[175]",
+      "echo[176]",
+      "echo[177]",
+      "echo[178]",
+      "echo[179]",
+      "echo[180]",
+      "echo[181]",
+      "echo[182]",
+      "echo[183]",
+      "echo[184]",
+      "echo[185]",
+      "echo[186]",
+      "echo[187]",
+      "echo[188]",
+      "echo[189]",
+      "echo[190]",
+      "echo[191]",
+      "echo[192]",
+      "echo[193]",
+      "echo[194]",
+      "echo[195]",
+      "echo[196]",
+      "echo[197]",
+      "echo[198]",
+      "echo[199]",
+      "echo[200]",
+      "echo[201]",
+      "echo[202]",
+      "echo[203]",
+      "echo[204]",
+      "echo[205]",
+      "echo[206]",
+      "echo[207]",
+      "echo[208]",
+      "echo[209]",
+      "echo[210]",
+      "echo[211]",
+      "echo[212]",
+      "echo[213]",
+      "echo[214]",
+      "echo[215]",
+      "echo[216]",
+      "echo[217]",
+      "echo[218]",
+      "echo[219]",
+      "echo[220]",
+      "echo[221]",
+      "echo[222]",
+      "echo[223]",
+      "echo[224]",
+      "echo[225]",
+      "echo[226]",
+      "echo[227]",
+      "echo[228]",
+      "echo[229]",
+      "echo[230]",
+      "echo[231]",
+      "echo[232]",
+      "echo[233]",
+      "echo[234]",
+      "echo[235]",
+      "echo[236]",
+      "echo[237]",
+      "echo[238]",
+      "echo[239]",
+      "echo[240]",
+      "echo[241]",
+      "echo[242]",
+      "echo[243]",
+      "echo[244]",
+      "echo[245]",
+      "echo[246]",
+      "echo[247]",
+      "echo[248]",
+      "echo[249]",
+      "echo[250]",
+      "echo[251]",
+      "echo[252]",
+      "echo[253]",
+      "echo[254]",
+      "echo[255]",
+      "echo[256]",
+      "echo[257]",
+      "echo[258]",
+      "echo[259]",
+      "echo[260]",
+      "echo[261]",
+      "echo[262]",
+      "echo[263]",
+      "echo[264]",
+      "echo[265]",
+      "echo[266]",
+      "echo[267]",
+      "echo[268]",
+      "echo[269]",
+      "echo[270]",
+      "echo[271]",
+      "echo[272]",
+      "echo[273]",
+      "echo[274]",
+      "echo[275]",
+      "echo[276]",
+      "echo[277]",
+      "echo[278]",
+      "echo[279]",
+      "echo[280]",
+      "echo[281]",
+      "echo[282]",
+      "echo[283]",
+      "echo[284]",
+      "echo[285]",
+      "echo[286]",
+      "echo[287]",
+      "echo[288]",
+      "echo[289]",
+      "echo[290]",
+      "echo[291]",
+      "echo[292]",
+      "echo[293]",
+      "echo[294]",
+      "echo[295]",
+      "echo[296]",
+      "echo[297]",
+      "echo[298]",
+      "echo[299]",
+      "echo[0]",
+      "echo[1]",
+      "echo[2]",
+      "echo[3]",
+      "echo[4]",
+      "echo[5]",
+      "echo[6]",
+      "echo[7]",
+      "echo[8]",
+      "echo[9]"
+    ]
+  },
+  {
+    "Scenario": "object-resume-value",
+    "Version": "0.2.0",
+    "Checkpoints": [
+      {
+        "K": 0,
+        "StateJson": "{\u0022version\u0022:2,\u0022entryPoint\u0022:\u0022main\u0022,\u0022argumentsJson\u0022:\u0022[]\u0022,\u0022journal\u0022:[],\u0022runId\u0022:\u0022a7a6da662e354b1f805874a4c9d4acbd\u0022,\u0022startedAtMs\u0022:1749988800000,\u0022metadata\u0022:{\u0022tenant\u0022:\u0022acme\u0022}}",
+        "ClockMs": 1749988800000,
+        "ActionAtMs": 1749988860000,
+        "LogCount": 0,
+        "Suspension": "ask"
+      }
+    ],
+    "Final": "Completed:{\u0022name\u0022:\u0022Zo\u00EB \\\u0022Q\\\u0022\u0022,\u0022items\u0022:[1,2,3],\u0022nested\u0022:{\u0022ok\u0022:true}}",
+    "FinalError": null,
+    "Log": [
+      "mark[3]"
+    ]
+  },
+  {
+    "Scenario": "string-resume-value-special",
+    "Version": "0.2.0",
+    "Checkpoints": [
+      {
+        "K": 0,
+        "StateJson": "{\u0022version\u0022:2,\u0022entryPoint\u0022:\u0022main\u0022,\u0022argumentsJson\u0022:\u0022[]\u0022,\u0022journal\u0022:[],\u0022runId\u0022:\u002287f6e7c177154e35acf6e3d998347a70\u0022,\u0022startedAtMs\u0022:1749988800000,\u0022metadata\u0022:{\u0022tenant\u0022:\u0022acme\u0022}}",
+        "ClockMs": 1749988800000,
+        "ActionAtMs": 1749988860000,
+        "LogCount": 0,
+        "Suspension": "ask"
+      }
+    ],
+    "Final": "Completed:line1\nline2 \u0022quoted\u0022 \\ \uD83C\uDF89|25",
+    "FinalError": null,
+    "Log": []
+  },
+  {
+    "Scenario": "uncaught-error-after-resume",
+    "Version": "0.2.0",
+    "Checkpoints": [
+      {
+        "K": 0,
+        "StateJson": "{\u0022version\u0022:2,\u0022entryPoint\u0022:\u0022main\u0022,\u0022argumentsJson\u0022:\u0022[]\u0022,\u0022journal\u0022:[],\u0022runId\u0022:\u0022546054d95a234257853b17fde46f9c89\u0022,\u0022startedAtMs\u0022:1749988800000,\u0022metadata\u0022:{\u0022tenant\u0022:\u0022acme\u0022}}",
+        "ClockMs": 1749988800000,
+        "ActionAtMs": 1749992400000,
+        "LogCount": 0,
+        "Suspension": "sleep"
+      }
+    ],
+    "Final": "Faulted",
+    "FinalError": "Error: boom: late",
+    "Log": [
+      "fail[\u0022late\u0022]"
+    ]
+  },
+  {
+    "Scenario": "step-args-objects",
+    "Version": "0.2.0",
+    "Checkpoints": [
+      {
+        "K": 0,
+        "StateJson": "{\u0022version\u0022:2,\u0022entryPoint\u0022:\u0022main\u0022,\u0022argumentsJson\u0022:\u0022[]\u0022,\u0022journal\u0022:[{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u0022{\\u0022a\\u0022:[1,{\\u0022b\\u0022:\\u0022c\\u0022}],\\u0022d\\u0022:null,\\u0022e\\u0022:\\u0022x\\\\\\u0022y\\u0022}\u0022}],\u0022runId\u0022:\u0022aa9f0d1852264cf58bbc0ea7d914f3c7\u0022,\u0022startedAtMs\u0022:1749988800000,\u0022metadata\u0022:{\u0022tenant\u0022:\u0022acme\u0022}}",
+        "ClockMs": 1749988800000,
+        "ActionAtMs": 1749988860000,
+        "LogCount": 1,
+        "Suspension": "approve"
+      }
+    ],
+    "Final": "Completed:approved=true",
+    "FinalError": null,
+    "Log": [
+      "echo[{\u0022a\u0022:[1,{\u0022b\u0022:\u0022c\u0022}],\u0022d\u0022:null,\u0022e\u0022:\u0022x\\u0022y\u0022}]",
+      "echo[\u0022approved=true\u0022]"
+    ]
+  },
+  {
+    "Scenario": "retry-then-success",
+    "Version": "0.2.0",
+    "Checkpoints": [
+      {
+        "K": 0,
+        "StateJson": "{\u0022version\u0022:2,\u0022entryPoint\u0022:\u0022main\u0022,\u0022argumentsJson\u0022:\u0022[]\u0022,\u0022journal\u0022:[],\u0022runId\u0022:\u00224b4d87327c444a35a642e4c9d42603b5\u0022,\u0022startedAtMs\u0022:1749988800000,\u0022metadata\u0022:{\u0022tenant\u0022:\u0022acme\u0022}}",
+        "ClockMs": 1749988800000,
+        "ActionAtMs": 1749988860000,
+        "LogCount": 1,
+        "Suspension": "flaky"
+      }
+    ],
+    "Final": "Faulted",
+    "FinalError": "Workflow journal is incompatible with the script at slot 0. Expected suspend (from journal) but script scheduled step:flaky. The script was likely modified in a way that changes the sequence of awaited operations. See docs/versioning.md for safe script edits.",
+    "Log": [
+      "flaky[]"
+    ]
+  },
+  {
+    "Scenario": "retry-after-completed-steps",
+    "Version": "0.2.0",
+    "Checkpoints": [
+      {
+        "K": 0,
+        "StateJson": "{\u0022version\u0022:2,\u0022entryPoint\u0022:\u0022main\u0022,\u0022argumentsJson\u0022:\u0022[]\u0022,\u0022journal\u0022:[{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u0022\\u0022a\\u0022\u0022}],\u0022runId\u0022:\u002200e418cc4c5a410cb64c98ec87c1f36a\u0022,\u0022startedAtMs\u0022:1749988800000,\u0022metadata\u0022:{\u0022tenant\u0022:\u0022acme\u0022}}",
+        "ClockMs": 1749988800000,
+        "ActionAtMs": 1749988860000,
+        "LogCount": 2,
+        "Suspension": "flaky"
+      }
+    ],
+    "Final": "Faulted",
+    "FinalError": "Workflow journal is incompatible with the script at slot 1. Expected suspend (from journal) but script scheduled step:flaky. The script was likely modified in a way that changes the sequence of awaited operations. See docs/versioning.md for safe script edits.",
+    "Log": [
+      "echo[\u0022a\u0022]",
+      "flaky[]"
+    ]
+  },
+  {
+    "Scenario": "math-random-after-sleep",
+    "Version": "0.2.0",
+    "Checkpoints": [
+      {
+        "K": 0,
+        "StateJson": "{\u0022version\u0022:2,\u0022entryPoint\u0022:\u0022main\u0022,\u0022argumentsJson\u0022:\u0022[]\u0022,\u0022journal\u0022:[],\u0022runId\u0022:\u00222651f5187a2e49e68a3a6af913dc96ba\u0022,\u0022startedAtMs\u0022:1749988800000,\u0022metadata\u0022:{\u0022tenant\u0022:\u0022acme\u0022}}",
+        "ClockMs": 1749988800000,
+        "ActionAtMs": 1749992400000,
+        "LogCount": 0,
+        "Suspension": "sleep"
+      }
+    ],
+    "Final": "Completed:ok",
+    "FinalError": null,
+    "Log": []
+  },
+  {
+    "Scenario": "date-now-before-sleep",
+    "Version": "0.2.0",
+    "Checkpoints": [
+      {
+        "K": 0,
+        "StateJson": "{\u0022version\u0022:2,\u0022entryPoint\u0022:\u0022main\u0022,\u0022argumentsJson\u0022:\u0022[]\u0022,\u0022journal\u0022:[],\u0022runId\u0022:\u0022b04bb13625a448e8b5bc78fc82f516f8\u0022,\u0022startedAtMs\u0022:1749988800000,\u0022metadata\u0022:{\u0022tenant\u0022:\u0022acme\u0022}}",
+        "ClockMs": 1749988800000,
+        "ActionAtMs": 1749996000000,
+        "LogCount": 0,
+        "Suspension": "sleep"
+      }
+    ],
+    "Final": "Completed:7200000",
+    "FinalError": null,
+    "Log": []
+  },
+  {
+    "Scenario": "date-now-across-two-sleeps",
+    "Version": "0.2.0",
+    "Checkpoints": [
+      {
+        "K": 0,
+        "StateJson": "{\u0022version\u0022:2,\u0022entryPoint\u0022:\u0022main\u0022,\u0022argumentsJson\u0022:\u0022[]\u0022,\u0022journal\u0022:[],\u0022runId\u0022:\u0022823fcd0410cd49dba160afdc1ca7b3a2\u0022,\u0022startedAtMs\u0022:1749988800000,\u0022metadata\u0022:{\u0022tenant\u0022:\u0022acme\u0022}}",
+        "ClockMs": 1749988800000,
+        "ActionAtMs": 1749992400000,
+        "LogCount": 0,
+        "Suspension": "sleep"
+      },
+      {
+        "K": 1,
+        "StateJson": "{\u0022version\u0022:2,\u0022entryPoint\u0022:\u0022main\u0022,\u0022argumentsJson\u0022:\u0022[]\u0022,\u0022journal\u0022:[{\u0022type\u0022:\u0022suspend\u0022,\u0022name\u0022:\u0022\u0022}],\u0022runId\u0022:\u0022823fcd0410cd49dba160afdc1ca7b3a2\u0022,\u0022startedAtMs\u0022:1749988800000,\u0022metadata\u0022:{\u0022tenant\u0022:\u0022acme\u0022}}",
+        "ClockMs": 1749992400000,
+        "ActionAtMs": 1749996000000,
+        "LogCount": 0,
+        "Suspension": "sleep"
+      }
+    ],
+    "Final": "Completed:0:7200000",
+    "FinalError": null,
+    "Log": []
+  },
+  {
+    "Scenario": "es-module",
+    "Version": "0.2.0",
+    "Checkpoints": [
+      {
+        "K": 0,
+        "StateJson": "{\u0022version\u0022:2,\u0022entryPoint\u0022:\u0022main\u0022,\u0022argumentsJson\u0022:\u0022[]\u0022,\u0022journal\u0022:[{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u0022\\u0022mod\\u0022\u0022}],\u0022runId\u0022:\u00221573c272d441479186fbd542d87526e0\u0022,\u0022startedAtMs\u0022:1749988800000,\u0022metadata\u0022:{\u0022tenant\u0022:\u0022acme\u0022}}",
+        "ClockMs": 1749988800000,
+        "ActionAtMs": 1749992400000,
+        "LogCount": 1,
+        "Suspension": "sleep"
+      }
+    ],
+    "Final": "Completed:mod!",
+    "FinalError": null,
+    "Log": [
+      "echo[\u0022mod\u0022]"
+    ]
+  },
+  {
+    "Scenario": "live-args",
+    "Version": "0.2.0",
+    "Checkpoints": [
+      {
+        "K": 0,
+        "StateJson": "{\u0022version\u0022:2,\u0022entryPoint\u0022:\u0022main\u0022,\u0022argumentsJson\u0022:\u0022[]\u0022,\u0022journal\u0022:[],\u0022runId\u0022:\u0022781f5e55fb3f4d25b19f25581c709108\u0022,\u0022startedAtMs\u0022:1749988800000,\u0022metadata\u0022:{\u0022tenant\u0022:\u0022acme\u0022}}",
+        "ClockMs": 1749988800000,
+        "ActionAtMs": 1749992400000,
+        "LogCount": 1,
+        "Suspension": "sleep"
+      }
+    ],
+    "Final": "Completed:hi ann/hi bob",
+    "FinalError": null,
+    "Log": [
+      "greet:ann",
+      "greet:ann",
+      "greet:bob"
+    ]
+  },
+  {
+    "Scenario": "sequential-suspends-different-kinds",
+    "Version": "0.2.0",
+    "Checkpoints": [
+      {
+        "K": 0,
+        "StateJson": "{\u0022version\u0022:2,\u0022entryPoint\u0022:\u0022main\u0022,\u0022argumentsJson\u0022:\u0022[]\u0022,\u0022journal\u0022:[],\u0022runId\u0022:\u00222a352f45f96342758e1bef323dcdaedd\u0022,\u0022startedAtMs\u0022:1749988800000,\u0022metadata\u0022:{\u0022tenant\u0022:\u0022acme\u0022}}",
+        "ClockMs": 1749988800000,
+        "ActionAtMs": 1750248000000,
+        "LogCount": 0,
+        "Suspension": "sleep"
+      },
+      {
+        "K": 1,
+        "StateJson": "{\u0022version\u0022:2,\u0022entryPoint\u0022:\u0022main\u0022,\u0022argumentsJson\u0022:\u0022[]\u0022,\u0022journal\u0022:[{\u0022type\u0022:\u0022suspend\u0022,\u0022name\u0022:\u0022\u0022}],\u0022runId\u0022:\u00222a352f45f96342758e1bef323dcdaedd\u0022,\u0022startedAtMs\u0022:1749988800000,\u0022metadata\u0022:{\u0022tenant\u0022:\u0022acme\u0022}}",
+        "ClockMs": 1750248000000,
+        "ActionAtMs": 1750248060000,
+        "LogCount": 0,
+        "Suspension": "approve"
+      },
+      {
+        "K": 2,
+        "StateJson": "{\u0022version\u0022:2,\u0022entryPoint\u0022:\u0022main\u0022,\u0022argumentsJson\u0022:\u0022[]\u0022,\u0022journal\u0022:[{\u0022type\u0022:\u0022suspend\u0022,\u0022name\u0022:\u0022\u0022},{\u0022type\u0022:\u0022suspend\u0022,\u0022name\u0022:\u0022\u0022,\u0022resultJson\u0022:\u0022true\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022mark\u0022,\u0022resultJson\u0022:\u0022\\u0022approved:true\\u0022\u0022}],\u0022runId\u0022:\u00222a352f45f96342758e1bef323dcdaedd\u0022,\u0022startedAtMs\u0022:1749988800000,\u0022metadata\u0022:{\u0022tenant\u0022:\u0022acme\u0022}}",
+        "ClockMs": 1750248060000,
+        "ActionAtMs": 1750248120000,
+        "LogCount": 1,
+        "Suspension": "ask"
+      }
+    ],
+    "Final": "Completed:true:fine",
+    "FinalError": null,
+    "Log": [
+      "mark[\u0022approved:true\u0022]"
+    ]
+  },
+  {
+    "Scenario": "conditional-path-from-resume",
+    "Version": "0.2.0",
+    "Checkpoints": [
+      {
+        "K": 0,
+        "StateJson": "{\u0022version\u0022:2,\u0022entryPoint\u0022:\u0022main\u0022,\u0022argumentsJson\u0022:\u0022[]\u0022,\u0022journal\u0022:[],\u0022runId\u0022:\u0022342a34acac774e7f9929f485eeb1eac9\u0022,\u0022startedAtMs\u0022:1749988800000,\u0022metadata\u0022:{\u0022tenant\u0022:\u0022acme\u0022}}",
+        "ClockMs": 1749988800000,
+        "ActionAtMs": 1749988860000,
+        "LogCount": 0,
+        "Suspension": "ask"
+      },
+      {
+        "K": 1,
+        "StateJson": "{\u0022version\u0022:2,\u0022entryPoint\u0022:\u0022main\u0022,\u0022argumentsJson\u0022:\u0022[]\u0022,\u0022journal\u0022:[{\u0022type\u0022:\u0022suspend\u0022,\u0022name\u0022:\u0022\u0022,\u0022resultJson\u0022:\u0022\\u0022a\\u0022\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022mark\u0022,\u0022resultJson\u0022:\u0022\\u0022A1\\u0022\u0022}],\u0022runId\u0022:\u0022342a34acac774e7f9929f485eeb1eac9\u0022,\u0022startedAtMs\u0022:1749988800000,\u0022metadata\u0022:{\u0022tenant\u0022:\u0022acme\u0022}}",
+        "ClockMs": 1749988860000,
+        "ActionAtMs": 1749992460000,
+        "LogCount": 1,
+        "Suspension": "sleep"
+      }
+    ],
+    "Final": "Completed:a",
+    "FinalError": null,
+    "Log": [
+      "mark[\u0022A1\u0022]",
+      "mark[\u0022A2\u0022]"
+    ]
+  },
+  {
+    "Scenario": "async-steps-sequence",
+    "Version": "0.2.0",
+    "Checkpoints": [
+      {
+        "K": 0,
+        "StateJson": "{\u0022version\u0022:2,\u0022entryPoint\u0022:\u0022main\u0022,\u0022argumentsJson\u0022:\u0022[]\u0022,\u0022journal\u0022:[{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022asyncEcho\u0022,\u0022resultJson\u0022:\u00221\u0022}],\u0022runId\u0022:\u00220eff8de6c5b64d4cb820e024b8d1880e\u0022,\u0022startedAtMs\u0022:1749988800000,\u0022metadata\u0022:{\u0022tenant\u0022:\u0022acme\u0022}}",
+        "ClockMs": 1749988800000,
+        "ActionAtMs": 1749992400000,
+        "LogCount": 1,
+        "Suspension": "sleep"
+      }
+    ],
+    "Final": "Completed:3",
+    "FinalError": null,
+    "Log": [
+      "asyncEcho[1]",
+      "asyncEcho[2]"
+    ]
+  },
+  {
+    "Scenario": "closure-state-across-suspends",
+    "Version": "0.2.0",
+    "Checkpoints": [
+      {
+        "K": 0,
+        "StateJson": "{\u0022version\u0022:2,\u0022entryPoint\u0022:\u0022main\u0022,\u0022argumentsJson\u0022:\u0022[]\u0022,\u0022journal\u0022:[{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u00221\u0022}],\u0022runId\u0022:\u0022adc98bf0604e4481939636a42abb7d00\u0022,\u0022startedAtMs\u0022:1749988800000,\u0022metadata\u0022:{\u0022tenant\u0022:\u0022acme\u0022}}",
+        "ClockMs": 1749988800000,
+        "ActionAtMs": 1749992400000,
+        "LogCount": 1,
+        "Suspension": "sleep"
+      },
+      {
+        "K": 1,
+        "StateJson": "{\u0022version\u0022:2,\u0022entryPoint\u0022:\u0022main\u0022,\u0022argumentsJson\u0022:\u0022[]\u0022,\u0022journal\u0022:[{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u00221\u0022},{\u0022type\u0022:\u0022suspend\u0022,\u0022name\u0022:\u0022\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022echo\u0022,\u0022resultJson\u0022:\u00221\u0022}],\u0022runId\u0022:\u0022adc98bf0604e4481939636a42abb7d00\u0022,\u0022startedAtMs\u0022:1749988800000,\u0022metadata\u0022:{\u0022tenant\u0022:\u0022acme\u0022}}",
+        "ClockMs": 1749992400000,
+        "ActionAtMs": 1749996000000,
+        "LogCount": 2,
+        "Suspension": "sleep"
+      }
+    ],
+    "Final": "Completed:n=3",
+    "FinalError": null,
+    "Log": [
+      "echo[1]",
+      "echo[1]",
+      "echo[1]"
+    ]
+  },
+  {
+    "Scenario": "class-based",
+    "Version": "0.2.0",
+    "Checkpoints": [
+      {
+        "K": 0,
+        "StateJson": "{\u0022version\u0022:2,\u0022entryPoint\u0022:\u0022main\u0022,\u0022argumentsJson\u0022:\u0022[]\u0022,\u0022journal\u0022:[{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022load\u0022,\u0022resultJson\u0022:\u0022{\\u0022id\\u0022:\\u0022Z9\\u0022,\\u0022total\\u0022:42.5,\\u0022items\\u0022:[\\u0022a\\u0022,\\u0022b\\u0022]}\u0022}],\u0022runId\u0022:\u00222706e289c0344afc8b6bd326a1b01961\u0022,\u0022startedAtMs\u0022:1749988800000,\u0022metadata\u0022:{\u0022tenant\u0022:\u0022acme\u0022}}",
+        "ClockMs": 1749988800000,
+        "ActionAtMs": 1749992400000,
+        "LogCount": 1,
+        "Suspension": "sleep"
+      }
+    ],
+    "Final": "Completed:Z9,true",
+    "FinalError": null,
+    "Log": [
+      "load[\u0022Z9\u0022]",
+      "charge[]"
+    ]
+  },
+  {
+    "Scenario": "resume-null-explicit",
+    "Version": "0.2.0",
+    "Checkpoints": [
+      {
+        "K": 0,
+        "StateJson": "{\u0022version\u0022:2,\u0022entryPoint\u0022:\u0022main\u0022,\u0022argumentsJson\u0022:\u0022[]\u0022,\u0022journal\u0022:[],\u0022runId\u0022:\u00229a4c62d0518f464195dba159a56b822b\u0022,\u0022startedAtMs\u0022:1749988800000,\u0022metadata\u0022:{\u0022tenant\u0022:\u0022acme\u0022}}",
+        "ClockMs": 1749988800000,
+        "ActionAtMs": 1749988860000,
+        "LogCount": 0,
+        "Suspension": "ask"
+      }
+    ],
+    "Final": "Completed:undefined",
+    "FinalError": null,
+    "Log": []
+  },
+  {
+    "Scenario": "event-single",
+    "Version": "0.2.0",
+    "Checkpoints": [
+      {
+        "K": 0,
+        "StateJson": "{\u0022version\u0022:2,\u0022entryPoint\u0022:\u0022main\u0022,\u0022argumentsJson\u0022:\u0022[]\u0022,\u0022journal\u0022:[],\u0022runId\u0022:\u002271adb646f78d4d31867f85120245b9b6\u0022,\u0022startedAtMs\u0022:1749988800000,\u0022metadata\u0022:{\u0022tenant\u0022:\u0022acme\u0022}}",
+        "ClockMs": 1749988800000,
+        "ActionAtMs": 1749988860000,
+        "LogCount": 0,
+        "Suspension": "__wf_wait_event"
+      }
+    ],
+    "Final": "Completed:paid 100",
+    "FinalError": null,
+    "Log": [
+      "mark[100]"
+    ]
+  },
+  {
+    "Scenario": "event-multi",
+    "Version": "0.2.0",
+    "Checkpoints": [
+      {
+        "K": 0,
+        "StateJson": "{\u0022version\u0022:2,\u0022entryPoint\u0022:\u0022main\u0022,\u0022argumentsJson\u0022:\u0022[]\u0022,\u0022journal\u0022:[],\u0022runId\u0022:\u0022366e034fd1d9411aa689b63271e033d0\u0022,\u0022startedAtMs\u0022:1749988800000,\u0022metadata\u0022:{\u0022tenant\u0022:\u0022acme\u0022}}",
+        "ClockMs": 1749988800000,
+        "ActionAtMs": 1749988860000,
+        "LogCount": 0,
+        "Suspension": "__wf_wait_event"
+      }
+    ],
+    "Final": "Completed:cancel:{\u0022reason\u0022:\u0022x\u0022}",
+    "FinalError": null,
+    "Log": []
+  },
+  {
+    "Scenario": "event-timeout",
+    "Version": "0.2.0",
+    "Checkpoints": [
+      {
+        "K": 0,
+        "StateJson": "{\u0022version\u0022:2,\u0022entryPoint\u0022:\u0022main\u0022,\u0022argumentsJson\u0022:\u0022[]\u0022,\u0022journal\u0022:[],\u0022runId\u0022:\u0022e0395f8b2e3f4f149067214486e83e83\u0022,\u0022startedAtMs\u0022:1749988800000,\u0022metadata\u0022:{\u0022tenant\u0022:\u0022acme\u0022}}",
+        "ClockMs": 1749988800000,
+        "ActionAtMs": 1749992400000,
+        "LogCount": 0,
+        "Suspension": "__wf_wait_event"
+      }
+    ],
+    "Final": "Suspended:__wf_wait_event",
+    "FinalError": null,
+    "Log": [
+      "mark[\u0022TimeoutError\u0022]"
+    ]
+  },
+  {
+    "Scenario": "event-two-sequential",
+    "Version": "0.2.0",
+    "Checkpoints": [
+      {
+        "K": 0,
+        "StateJson": "{\u0022version\u0022:2,\u0022entryPoint\u0022:\u0022main\u0022,\u0022argumentsJson\u0022:\u0022[]\u0022,\u0022journal\u0022:[],\u0022runId\u0022:\u002271ab5df5af834ad399ca6ae72bb51260\u0022,\u0022startedAtMs\u0022:1749988800000,\u0022metadata\u0022:{\u0022tenant\u0022:\u0022acme\u0022}}",
+        "ClockMs": 1749988800000,
+        "ActionAtMs": 1749988860000,
+        "LogCount": 0,
+        "Suspension": "__wf_wait_event"
+      },
+      {
+        "K": 1,
+        "StateJson": "{\u0022version\u0022:2,\u0022entryPoint\u0022:\u0022main\u0022,\u0022argumentsJson\u0022:\u0022[]\u0022,\u0022journal\u0022:[{\u0022type\u0022:\u0022suspend\u0022,\u0022name\u0022:\u0022\u0022,\u0022resultJson\u0022:\u0022{\\u0022name\\u0022:\\u0022a\\u0022,\\u0022payload\\u0022:{\\u0022v\\u0022:\\u00221\\u0022}}\u0022},{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022mark\u0022,\u0022resultJson\u0022:\u0022\\u0022between\\u0022\u0022}],\u0022runId\u0022:\u002271ab5df5af834ad399ca6ae72bb51260\u0022,\u0022startedAtMs\u0022:1749988800000,\u0022metadata\u0022:{\u0022tenant\u0022:\u0022acme\u0022}}",
+        "ClockMs": 1749988860000,
+        "ActionAtMs": 1749988920000,
+        "LogCount": 1,
+        "Suspension": "__wf_wait_event"
+      }
+    ],
+    "Final": "Completed:12",
+    "FinalError": null,
+    "Log": [
+      "mark[\u0022between\u0022]"
+    ]
+  },
+  {
+    "Scenario": "event-race-first-observed",
+    "Version": "0.2.0",
+    "Checkpoints": [
+      {
+        "K": 0,
+        "StateJson": "{\u0022version\u0022:2,\u0022entryPoint\u0022:\u0022main\u0022,\u0022argumentsJson\u0022:\u0022[]\u0022,\u0022journal\u0022:[],\u0022runId\u0022:\u00227557cb68c0a441ba9f9643d25a6f29f5\u0022,\u0022startedAtMs\u0022:1749988800000,\u0022metadata\u0022:{\u0022tenant\u0022:\u0022acme\u0022}}",
+        "ClockMs": 1749988800000,
+        "ActionAtMs": 1749988860000,
+        "LogCount": 0,
+        "Suspension": "__wf_wait_event"
+      }
+    ],
+    "Final": "Completed:a1",
+    "FinalError": null,
+    "Log": []
+  },
+  {
+    "Scenario": "event-after-steps-and-sleep",
+    "Version": "0.2.0",
+    "Checkpoints": [
+      {
+        "K": 0,
+        "StateJson": "{\u0022version\u0022:2,\u0022entryPoint\u0022:\u0022main\u0022,\u0022argumentsJson\u0022:\u0022[]\u0022,\u0022journal\u0022:[{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022load\u0022,\u0022resultJson\u0022:\u0022{\\u0022id\\u0022:\\u0022o\\u0022,\\u0022total\\u0022:42.5,\\u0022items\\u0022:[\\u0022a\\u0022,\\u0022b\\u0022]}\u0022}],\u0022runId\u0022:\u00222fd2ebd539b74ce18af484df5dbd618f\u0022,\u0022startedAtMs\u0022:1749988800000,\u0022metadata\u0022:{\u0022tenant\u0022:\u0022acme\u0022}}",
+        "ClockMs": 1749988800000,
+        "ActionAtMs": 1750075200000,
+        "LogCount": 1,
+        "Suspension": "sleep"
+      },
+      {
+        "K": 1,
+        "StateJson": "{\u0022version\u0022:2,\u0022entryPoint\u0022:\u0022main\u0022,\u0022argumentsJson\u0022:\u0022[]\u0022,\u0022journal\u0022:[{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022load\u0022,\u0022resultJson\u0022:\u0022{\\u0022id\\u0022:\\u0022o\\u0022,\\u0022total\\u0022:42.5,\\u0022items\\u0022:[\\u0022a\\u0022,\\u0022b\\u0022]}\u0022},{\u0022type\u0022:\u0022suspend\u0022,\u0022name\u0022:\u0022\u0022}],\u0022runId\u0022:\u00222fd2ebd539b74ce18af484df5dbd618f\u0022,\u0022startedAtMs\u0022:1749988800000,\u0022metadata\u0022:{\u0022tenant\u0022:\u0022acme\u0022}}",
+        "ClockMs": 1750075200000,
+        "ActionAtMs": 1750680000000,
+        "LogCount": 1,
+        "Suspension": "__wf_wait_event"
+      }
+    ],
+    "Final": "Completed:shipped 1Z",
+    "FinalError": null,
+    "Log": [
+      "load[\u0022o\u0022]"
+    ]
+  },
+  {
+    "Scenario": "policy-step",
+    "Version": "0.2.0",
+    "Checkpoints": [
+      {
+        "K": 0,
+        "StateJson": "{\u0022version\u0022:2,\u0022entryPoint\u0022:\u0022main\u0022,\u0022argumentsJson\u0022:\u0022[]\u0022,\u0022journal\u0022:[{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022policyStep\u0022,\u0022resultJson\u0022:\u0022\\u0022ok after retries\\u0022\u0022}],\u0022runId\u0022:\u00222b087658c71a4704ac19bf4f392868ef\u0022,\u0022startedAtMs\u0022:1749988800000,\u0022metadata\u0022:{\u0022tenant\u0022:\u0022acme\u0022}}",
+        "ClockMs": 1749988800000,
+        "ActionAtMs": 1749992400000,
+        "LogCount": 1,
+        "Suspension": "sleep"
+      }
+    ],
+    "Final": "Completed:ok after retries",
+    "FinalError": null,
+    "Log": [
+      "policyStep[\u0022p\u0022]"
+    ]
+  },
+  {
+    "Scenario": "fetch-json",
+    "Version": "0.2.0",
+    "Checkpoints": [
+      {
+        "K": 0,
+        "StateJson": "{\u0022version\u0022:2,\u0022entryPoint\u0022:\u0022main\u0022,\u0022argumentsJson\u0022:\u0022[]\u0022,\u0022journal\u0022:[{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022__wf_fetch_internal\u0022,\u0022resultJson\u0022:\u0022{\\u0022ok\\u0022:true,\\u0022status\\u0022:200,\\u0022statusText\\u0022:\\u0022OK\\u0022,\\u0022url\\u0022:\\u0022https://api.test/orders/1\\u0022,\\u0022redirected\\u0022:false,\\u0022headers\\u0022:{\\u0022content-type\\u0022:\\u0022application/json; charset=utf-8\\u0022,\\u0022content-length\\u0022:\\u002245\\u0022},\\u0022bodyText\\u0022:\\u0022{\\\\\\u0022path\\\\\\u0022:\\\\\\u0022/orders/1\\\\\\u0022,\\\\\\u0022quote\\\\\\u0022:\\\\\\u0022a\\\\\\\\u0022b\\\\\\u0022,\\\\\\u0022n\\\\\\u0022:7}\\u0022}\u0022}],\u0022runId\u0022:\u0022f29a28da436847acb33957d717b1c524\u0022,\u0022startedAtMs\u0022:1749988800000,\u0022metadata\u0022:{\u0022tenant\u0022:\u0022acme\u0022}}",
+        "ClockMs": 1749988800000,
+        "ActionAtMs": 1749992400000,
+        "LogCount": 1,
+        "Suspension": "sleep"
+      }
+    ],
+    "Final": "Completed:200:/orders/1:a\u0022b:application/json; charset=utf-8",
+    "FinalError": null,
+    "Log": [
+      "http GET /orders/1"
+    ]
+  },
+  {
+    "Scenario": "fetch-then-event",
+    "Version": "0.2.0",
+    "Checkpoints": [
+      {
+        "K": 0,
+        "StateJson": "{\u0022version\u0022:2,\u0022entryPoint\u0022:\u0022main\u0022,\u0022argumentsJson\u0022:\u0022[]\u0022,\u0022journal\u0022:[{\u0022type\u0022:\u0022step\u0022,\u0022name\u0022:\u0022__wf_fetch_internal\u0022,\u0022resultJson\u0022:\u0022{\\u0022ok\\u0022:true,\\u0022status\\u0022:200,\\u0022statusText\\u0022:\\u0022OK\\u0022,\\u0022url\\u0022:\\u0022https://api.test/a\\u0022,\\u0022redirected\\u0022:false,\\u0022headers\\u0022:{\\u0022content-type\\u0022:\\u0022application/json; charset=utf-8\\u0022,\\u0022content-length\\u0022:\\u002238\\u0022},\\u0022bodyText\\u0022:\\u0022{\\\\\\u0022path\\\\\\u0022:\\\\\\u0022/a\\\\\\u0022,\\\\\\u0022quote\\\\\\u0022:\\\\\\u0022a\\\\\\\\u0022b\\\\\\u0022,\\\\\\u0022n\\\\\\u0022:7}\\u0022}\u0022}],\u0022runId\u0022:\u0022dcb05d3b457d426aae6ce5fe37298518\u0022,\u0022startedAtMs\u0022:1749988800000,\u0022metadata\u0022:{\u0022tenant\u0022:\u0022acme\u0022}}",
+        "ClockMs": 1749988800000,
+        "ActionAtMs": 1749988860000,
+        "LogCount": 1,
+        "Suspension": "__wf_wait_event"
+      }
+    ],
+    "Final": "Completed:/a|{\u0022path\u0022:\u0022/b\u0022,\u0022quote\u0022:\u0022a\\u0022b\u0022,\u0022n\u0022:7}",
+    "FinalError": null,
+    "Log": [
+      "http GET /a",
+      "http GET /b?x=5"
+    ]
+  }
+]

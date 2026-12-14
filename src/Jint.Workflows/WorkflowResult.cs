@@ -20,10 +20,25 @@ public sealed class WorkflowResult
     public WorkflowState? State { get; private init; }
 
     /// <summary>
-    /// Information about which suspend function caused the suspension.
+    /// The first pending suspension (lowest <see cref="SuspensionInfo.Id"/>). This is the one
+    /// <c>Resume</c> resolves unless <see cref="WorkflowRunOptions.SuspensionId"/> says otherwise.
     /// Non-null when <see cref="Status"/> is <see cref="WorkflowStatus.Suspended"/>.
     /// </summary>
     public SuspensionInfo? Suspension { get; private init; }
+
+    /// <summary>
+    /// Every pending suspension, in call order. More than one is pending when the script
+    /// waits on several things at once, e.g. <c>Promise.race([waitForEvent('x'), sleep('1d')])</c>.
+    /// Empty unless <see cref="Status"/> is <see cref="WorkflowStatus.Suspended"/>.
+    /// </summary>
+    public IReadOnlyList<SuspensionInfo> Suspensions { get; private init; } = [];
+
+    /// <summary>
+    /// The earliest <see cref="SuspensionInfo.ResumeAt"/> across all pending suspensions,
+    /// or null when none is timed. Schedule the next wake-up for this time.
+    /// </summary>
+    public DateTimeOffset? NextResumeAt =>
+        Suspensions.Where(s => s.ResumeAt is not null).Select(s => s.ResumeAt).Min();
 
     /// <summary>
     /// The final return value of the workflow function.
@@ -37,10 +52,11 @@ public sealed class WorkflowResult
     /// </summary>
     public Exception? Exception { get; private init; }
 
-    internal static WorkflowResult Suspended(WorkflowState state, SuspensionInfo suspension) => new(WorkflowStatus.Suspended)
+    internal static WorkflowResult Suspended(WorkflowState state, IReadOnlyList<SuspensionInfo> suspensions) => new(WorkflowStatus.Suspended)
     {
         State = state,
-        Suspension = suspension,
+        Suspension = suspensions[0],
+        Suspensions = suspensions,
     };
 
     internal static WorkflowResult Completed(JsValue value) => new(WorkflowStatus.Completed)
@@ -48,10 +64,14 @@ public sealed class WorkflowResult
         Value = value,
     };
 
-    internal static WorkflowResult Faulted(Exception exception) => new(WorkflowStatus.Faulted)
+    internal static WorkflowResult Faulted(Exception exception, bool ranSteps = false) => new(WorkflowStatus.Faulted)
     {
         Exception = exception,
+        RanSteps = ranSteps,
     };
+
+    /// <summary>Whether the run started any step implementation before faulting.</summary>
+    internal bool RanSteps { get; private init; }
 
     internal static WorkflowResult ContinuedAsNew(WorkflowState state) => new(WorkflowStatus.ContinuedAsNew)
     {
@@ -73,9 +93,31 @@ public enum WorkflowStatus
 public sealed class WorkflowFaultedException : Exception
 {
     public WorkflowFaultedException(JsValue error)
-        : base(error.ToString())
+        : base(Describe(error))
     {
         Error = error;
+    }
+
+    // Build the message without calling into the script: a thrown object's toString or
+    // getters are script code and must not run inside host code.
+    private static string Describe(JsValue error)
+    {
+        if (error is not Jint.Native.Object.ObjectInstance obj) return error.IsUndefined() ? "undefined" : error.ToString();
+
+        static string? Data(Jint.Native.Object.ObjectInstance o, string key)
+        {
+            for (var current = o; current is not null; current = current.Prototype)
+            {
+                var desc = current.GetOwnProperty(key);
+                if (desc == Jint.Runtime.Descriptors.PropertyDescriptor.Undefined) continue;
+                return desc.IsDataDescriptor() && desc.Value.IsString() ? desc.Value.AsString() : null;
+            }
+            return null;
+        }
+
+        var name = Data(obj, "name");
+        var message = Data(obj, "message");
+        return message is null ? name ?? "Script threw a non-Error object." : string.IsNullOrEmpty(name) ? message : $"{name}: {message}";
     }
 
     /// <summary>
@@ -86,7 +128,7 @@ public sealed class WorkflowFaultedException : Exception
 
 /// <summary>
 /// Thrown when a workflow is resumed with a script whose awaited operation
-/// sequence no longer matches the journal. See <c>docs/versioning.md</c>
+/// sequence no longer matches the journal. See https://workflow.foundatio.dev/guide/versioning
 /// for safe vs. unsafe script edits.
 /// </summary>
 public sealed class JournalCompatibilityException : Exception
@@ -107,14 +149,20 @@ public sealed class JournalCompatibilityException : Exception
     public string EncounteredType { get; }
     public string EncounteredName { get; }
 
+    internal const string None = "none";
+
     private static string FormatMessage(int slotIndex, string expectedType, string expectedName, string encounteredType, string encounteredName)
     {
         var expected = string.IsNullOrEmpty(expectedName) ? expectedType : $"{expectedType}:{expectedName}";
         var encountered = string.IsNullOrEmpty(encounteredName) ? encounteredType : $"{encounteredType}:{encounteredName}";
-        return $"Workflow journal is incompatible with the script at slot {slotIndex}. " +
-               $"Expected {expected} (from journal) but script scheduled {encountered}. " +
+        var detail = expectedType == None
+            ? $"The script scheduled {encountered} before the journal finished replaying."
+            : encounteredType == None
+                ? $"Expected {expected} (from journal) but the script never scheduled it."
+                : $"Expected {expected} (from journal) but script scheduled {encountered}.";
+        return $"Workflow journal is incompatible with the script at slot {slotIndex}. {detail} " +
                "The script was likely modified in a way that changes the sequence of awaited operations. " +
-               "See docs/versioning.md for safe script edits.";
+               "See https://workflow.foundatio.dev/guide/versioning for safe script edits.";
     }
 }
 

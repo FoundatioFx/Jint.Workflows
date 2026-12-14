@@ -39,7 +39,22 @@ internal static class FetchPolyfill
 
             globalThis.Response = Response;
             globalThis.fetch = async function(input, init) {
-                var data = await __wf_fetch_internal(input, init || null);
+                var opts = null;
+                if (init) {
+                    opts = {};
+                    for (var k in init) opts[k] = init[k];
+                    if (init.body != null && typeof init.body !== 'string') {
+                        if (typeof init.body === 'object')
+                            throw new TypeError('fetch: the body must be a string. Use JSON.stringify(...) for objects.');
+                        opts.body = String(init.body);
+                    }
+                    if (Array.isArray(init.headers)) {
+                        var h = {};
+                        init.headers.forEach(function(pair) { h[String(pair[0])] = String(pair[1]); });
+                        opts.headers = h;
+                    }
+                }
+                var data = await __wf_fetch_internal(String(input), opts);
                 return new Response(data);
             };
         })();

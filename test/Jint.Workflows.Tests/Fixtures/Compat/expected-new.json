@@ -1,0 +1,961 @@
+[
+  {
+    "Version": "0.1.0",
+    "Scenario": "sleep-chain",
+    "K": 0,
+    "Outcome": "Completed:done",
+    "Log": [
+      "mark[\u0022b\u0022]",
+      "mark[\u0022c\u0022]"
+    ]
+  },
+  {
+    "Version": "0.1.0",
+    "Scenario": "sleep-chain",
+    "K": 1,
+    "Outcome": "Completed:done",
+    "Log": [
+      "mark[\u0022c\u0022]"
+    ]
+  },
+  {
+    "Version": "0.1.0",
+    "Scenario": "sleep-chain",
+    "K": 2,
+    "Outcome": "Completed:done",
+    "Log": []
+  },
+  {
+    "Version": "0.1.0",
+    "Scenario": "approve-branch-true",
+    "K": 0,
+    "Outcome": "Completed:charged 42.5",
+    "Log": [
+      "charge[42.5]"
+    ]
+  },
+  {
+    "Version": "0.1.0",
+    "Scenario": "approve-branch-false",
+    "K": 0,
+    "Outcome": "Completed:rejected",
+    "Log": [
+      "mark[\u0022rejected\u0022]"
+    ]
+  },
+  {
+    "Version": "0.1.0",
+    "Scenario": "loop-of-asks",
+    "K": 0,
+    "Outcome": "Completed:total=1111",
+    "Log": [
+      "mark[0]",
+      "mark[1]",
+      "mark[2]",
+      "mark[3]"
+    ]
+  },
+  {
+    "Version": "0.1.0",
+    "Scenario": "loop-of-asks",
+    "K": 1,
+    "Outcome": "Completed:total=1111",
+    "Log": [
+      "mark[1]",
+      "mark[2]",
+      "mark[3]"
+    ]
+  },
+  {
+    "Version": "0.1.0",
+    "Scenario": "loop-of-asks",
+    "K": 2,
+    "Outcome": "Completed:total=1111",
+    "Log": [
+      "mark[2]",
+      "mark[3]"
+    ]
+  },
+  {
+    "Version": "0.1.0",
+    "Scenario": "loop-of-asks",
+    "K": 3,
+    "Outcome": "Completed:total=1111",
+    "Log": [
+      "mark[3]"
+    ]
+  },
+  {
+    "Version": "0.1.0",
+    "Scenario": "steps-in-loop-then-sleep",
+    "K": 0,
+    "Outcome": "Completed:0,2,4,6,8,10,12,14,16,18,20,22,24,26,28,30,32,34,36,38,40,42,44,46,48",
+    "Log": []
+  },
+  {
+    "Version": "0.1.0",
+    "Scenario": "nested-helper",
+    "K": 0,
+    "Outcome": "Completed:2:3",
+    "Log": [
+      "echo[2]"
+    ]
+  },
+  {
+    "Version": "0.1.0",
+    "Scenario": "nested-helper",
+    "K": 1,
+    "Outcome": "Completed:2:3",
+    "Log": []
+  },
+  {
+    "Version": "0.1.0",
+    "Scenario": "caught-step-error-then-sleep",
+    "K": 0,
+    "Outcome": "Completed:boom: db",
+    "Log": []
+  },
+  {
+    "Version": "0.1.0",
+    "Scenario": "try-finally-around-suspend",
+    "K": 0,
+    "Outcome": "Completed:answer|cleanup",
+    "Log": [
+      "mark[\u0022cleanup\u0022]"
+    ]
+  },
+  {
+    "Version": "0.1.0",
+    "Scenario": "weird-result-values",
+    "K": 0,
+    "Outcome": "Completed:{\u0022q\u0022:\u0022she said \\\u0022hi\\\u0022\\n\\ttab \\\\ back \u003C/script\u003E\u0022,\u0022u\u0022:\u0022h\u00E9llo \u4E16\u754C \uD83C\uDF89 \u2028\u0022,\u0022n\u0022:null,\u0022arr\u0022:[1,2.5,-1e-7,9007199254740991,true,null,\u0022\u0022],\u0022json\u0022:\u0022{\\\u0022a\\\u0022:1}\u0022,\u0022resultJson\u0022:\u0022x\u0022,\u0022nested\u0022:{\u0022deep\u0022:{\u0022x\u0022:1}}}",
+    "Log": []
+  },
+  {
+    "Version": "0.1.0",
+    "Scenario": "json-looking-string-result",
+    "K": 0,
+    "Outcome": "Completed:string:{\u0022looks\u0022:\u0022like json\u0022}",
+    "Log": []
+  },
+  {
+    "Version": "0.1.0",
+    "Scenario": "null-result",
+    "K": 0,
+    "Outcome": "Completed:null:object",
+    "Log": []
+  },
+  {
+    "Version": "0.1.0",
+    "Scenario": "numbers-result",
+    "K": 0,
+    "Outcome": "Completed:[0,-5,3.14159,1e\u002B21,9223372036854776000,0]",
+    "Log": []
+  },
+  {
+    "Version": "0.1.0",
+    "Scenario": "empties-result",
+    "K": 0,
+    "Outcome": "Completed:[\u0022\u0022,[],{},false,0]",
+    "Log": []
+  },
+  {
+    "Version": "0.1.0",
+    "Scenario": "date-result",
+    "K": 0,
+    "Outcome": "Completed:string:2024-02-29T23:59:59.000Z",
+    "Log": []
+  },
+  {
+    "Version": "0.1.0",
+    "Scenario": "promise-all-steps",
+    "K": 0,
+    "Outcome": "Completed:abc",
+    "Log": []
+  },
+  {
+    "Version": "0.1.0",
+    "Scenario": "promise-all-step-and-sleep",
+    "K": 0,
+    "Outcome": "Completed:x",
+    "Log": []
+  },
+  {
+    "Version": "0.1.0",
+    "Scenario": "promise-all-two-sleeps",
+    "K": 0,
+    "Outcome": "Completed:done",
+    "Log": [
+      "mark[\u0022after\u0022]"
+    ]
+  },
+  {
+    "Version": "0.1.0",
+    "Scenario": "promise-all-two-sleeps",
+    "K": 1,
+    "Outcome": "Completed:done",
+    "Log": [
+      "mark[\u0022after\u0022]"
+    ]
+  },
+  {
+    "Version": "0.1.0",
+    "Scenario": "promise-race-steps",
+    "K": 0,
+    "Outcome": "Completed:first",
+    "Log": []
+  },
+  {
+    "Version": "0.1.0",
+    "Scenario": "race-approve-vs-sleep",
+    "K": 0,
+    "Outcome": "Completed:approved:yes",
+    "Log": [
+      "mark[\u0022approved:yes\u0022]"
+    ]
+  },
+  {
+    "Version": "0.1.0",
+    "Scenario": "unawaited-step-before-sleep",
+    "K": 0,
+    "Outcome": "Completed:after",
+    "Log": [
+      "echo[\u0022after\u0022]"
+    ]
+  },
+  {
+    "Version": "0.1.0",
+    "Scenario": "step-inside-then-of-sleep",
+    "K": 0,
+    "Outcome": "Completed:in-then",
+    "Log": [
+      "echo[\u0022in-then\u0022]"
+    ]
+  },
+  {
+    "Version": "0.1.0",
+    "Scenario": "many-steps-then-sleep",
+    "K": 0,
+    "Outcome": "Completed:sum=44895",
+    "Log": [
+      "echo[0]",
+      "echo[1]",
+      "echo[2]",
+      "echo[3]",
+      "echo[4]",
+      "echo[5]",
+      "echo[6]",
+      "echo[7]",
+      "echo[8]",
+      "echo[9]"
+    ]
+  },
+  {
+    "Version": "0.1.0",
+    "Scenario": "object-resume-value",
+    "K": 0,
+    "Outcome": "Completed:{\u0022name\u0022:\u0022Zo\u00EB \\\u0022Q\\\u0022\u0022,\u0022items\u0022:[1,2,3],\u0022nested\u0022:{\u0022ok\u0022:true}}",
+    "Log": [
+      "mark[3]"
+    ]
+  },
+  {
+    "Version": "0.1.0",
+    "Scenario": "string-resume-value-special",
+    "K": 0,
+    "Outcome": "Completed:line1\nline2 \u0022quoted\u0022 \\ \uD83C\uDF89|25",
+    "Log": []
+  },
+  {
+    "Version": "0.1.0",
+    "Scenario": "uncaught-error-after-resume",
+    "K": 0,
+    "Outcome": "Faulted",
+    "Log": [
+      "fail[\u0022late\u0022]"
+    ]
+  },
+  {
+    "Version": "0.1.0",
+    "Scenario": "step-args-objects",
+    "K": 0,
+    "Outcome": "Completed:approved=true",
+    "Log": [
+      "echo[\u0022approved=true\u0022]"
+    ]
+  },
+  {
+    "Version": "0.1.0",
+    "Scenario": "retry-then-success",
+    "K": 0,
+    "Outcome": "Completed:recovered",
+    "Log": [
+      "flaky[]",
+      "mark[\u0022recovered\u0022]"
+    ]
+  },
+  {
+    "Version": "0.1.0",
+    "Scenario": "retry-after-completed-steps",
+    "K": 0,
+    "Outcome": "Completed:a:recovered",
+    "Log": [
+      "flaky[]"
+    ]
+  },
+  {
+    "Version": "0.1.0",
+    "Scenario": "math-random-after-sleep",
+    "K": 0,
+    "Outcome": "Completed:ok",
+    "Log": []
+  },
+  {
+    "Version": "0.1.0",
+    "Scenario": "date-now-before-sleep",
+    "K": 0,
+    "Outcome": "Completed:7200000",
+    "Log": []
+  },
+  {
+    "Version": "0.1.0",
+    "Scenario": "date-now-across-two-sleeps",
+    "K": 0,
+    "Outcome": "Completed:3600000:7200000",
+    "Log": []
+  },
+  {
+    "Version": "0.1.0",
+    "Scenario": "date-now-across-two-sleeps",
+    "K": 1,
+    "Outcome": "Completed:0:7200000",
+    "Log": []
+  },
+  {
+    "Version": "0.1.0",
+    "Scenario": "es-module",
+    "K": 0,
+    "Outcome": "Completed:mod!",
+    "Log": []
+  },
+  {
+    "Version": "0.1.0",
+    "Scenario": "live-args",
+    "K": 0,
+    "Outcome": "Completed:hi ann/hi bob",
+    "Log": [
+      "greet:ann",
+      "greet:bob"
+    ]
+  },
+  {
+    "Version": "0.1.0",
+    "Scenario": "sequential-suspends-different-kinds",
+    "K": 0,
+    "Outcome": "Completed:true:fine",
+    "Log": [
+      "mark[\u0022approved:true\u0022]"
+    ]
+  },
+  {
+    "Version": "0.1.0",
+    "Scenario": "sequential-suspends-different-kinds",
+    "K": 1,
+    "Outcome": "Completed:true:fine",
+    "Log": [
+      "mark[\u0022approved:true\u0022]"
+    ]
+  },
+  {
+    "Version": "0.1.0",
+    "Scenario": "sequential-suspends-different-kinds",
+    "K": 2,
+    "Outcome": "Completed:true:fine",
+    "Log": []
+  },
+  {
+    "Version": "0.1.0",
+    "Scenario": "conditional-path-from-resume",
+    "K": 0,
+    "Outcome": "Completed:a",
+    "Log": [
+      "mark[\u0022A1\u0022]",
+      "mark[\u0022A2\u0022]"
+    ]
+  },
+  {
+    "Version": "0.1.0",
+    "Scenario": "conditional-path-from-resume",
+    "K": 1,
+    "Outcome": "Completed:a",
+    "Log": [
+      "mark[\u0022A2\u0022]"
+    ]
+  },
+  {
+    "Version": "0.1.0",
+    "Scenario": "async-steps-sequence",
+    "K": 0,
+    "Outcome": "Completed:3",
+    "Log": [
+      "asyncEcho[2]"
+    ]
+  },
+  {
+    "Version": "0.1.0",
+    "Scenario": "closure-state-across-suspends",
+    "K": 0,
+    "Outcome": "Completed:n=3",
+    "Log": [
+      "echo[1]",
+      "echo[1]"
+    ]
+  },
+  {
+    "Version": "0.1.0",
+    "Scenario": "closure-state-across-suspends",
+    "K": 1,
+    "Outcome": "Completed:n=3",
+    "Log": [
+      "echo[1]"
+    ]
+  },
+  {
+    "Version": "0.1.0",
+    "Scenario": "class-based",
+    "K": 0,
+    "Outcome": "Completed:Z9,true",
+    "Log": [
+      "charge[]"
+    ]
+  },
+  {
+    "Version": "0.1.0",
+    "Scenario": "resume-null-explicit",
+    "K": 0,
+    "Outcome": "Completed:undefined",
+    "Log": []
+  },
+  {
+    "Version": "0.2.0",
+    "Scenario": "sleep-chain",
+    "K": 0,
+    "Outcome": "Completed:done",
+    "Log": [
+      "mark[\u0022b\u0022]",
+      "mark[\u0022c\u0022]"
+    ]
+  },
+  {
+    "Version": "0.2.0",
+    "Scenario": "sleep-chain",
+    "K": 1,
+    "Outcome": "Completed:done",
+    "Log": [
+      "mark[\u0022c\u0022]"
+    ]
+  },
+  {
+    "Version": "0.2.0",
+    "Scenario": "sleep-chain",
+    "K": 2,
+    "Outcome": "Completed:done",
+    "Log": []
+  },
+  {
+    "Version": "0.2.0",
+    "Scenario": "approve-branch-true",
+    "K": 0,
+    "Outcome": "Completed:charged 42.5",
+    "Log": [
+      "charge[42.5]"
+    ]
+  },
+  {
+    "Version": "0.2.0",
+    "Scenario": "approve-branch-false",
+    "K": 0,
+    "Outcome": "Completed:rejected",
+    "Log": [
+      "mark[\u0022rejected\u0022]"
+    ]
+  },
+  {
+    "Version": "0.2.0",
+    "Scenario": "loop-of-asks",
+    "K": 0,
+    "Outcome": "Completed:total=1111",
+    "Log": [
+      "mark[0]",
+      "mark[1]",
+      "mark[2]",
+      "mark[3]"
+    ]
+  },
+  {
+    "Version": "0.2.0",
+    "Scenario": "loop-of-asks",
+    "K": 1,
+    "Outcome": "Completed:total=1111",
+    "Log": [
+      "mark[1]",
+      "mark[2]",
+      "mark[3]"
+    ]
+  },
+  {
+    "Version": "0.2.0",
+    "Scenario": "loop-of-asks",
+    "K": 2,
+    "Outcome": "Completed:total=1111",
+    "Log": [
+      "mark[2]",
+      "mark[3]"
+    ]
+  },
+  {
+    "Version": "0.2.0",
+    "Scenario": "loop-of-asks",
+    "K": 3,
+    "Outcome": "Completed:total=1111",
+    "Log": [
+      "mark[3]"
+    ]
+  },
+  {
+    "Version": "0.2.0",
+    "Scenario": "steps-in-loop-then-sleep",
+    "K": 0,
+    "Outcome": "Completed:0,2,4,6,8,10,12,14,16,18,20,22,24,26,28,30,32,34,36,38,40,42,44,46,48",
+    "Log": []
+  },
+  {
+    "Version": "0.2.0",
+    "Scenario": "nested-helper",
+    "K": 0,
+    "Outcome": "Completed:2:3",
+    "Log": [
+      "echo[2]"
+    ]
+  },
+  {
+    "Version": "0.2.0",
+    "Scenario": "nested-helper",
+    "K": 1,
+    "Outcome": "Completed:2:3",
+    "Log": []
+  },
+  {
+    "Version": "0.2.0",
+    "Scenario": "caught-step-error-then-sleep",
+    "K": 0,
+    "Outcome": "Completed:boom: db",
+    "Log": []
+  },
+  {
+    "Version": "0.2.0",
+    "Scenario": "try-finally-around-suspend",
+    "K": 0,
+    "Outcome": "Completed:answer|cleanup",
+    "Log": [
+      "mark[\u0022cleanup\u0022]"
+    ]
+  },
+  {
+    "Version": "0.2.0",
+    "Scenario": "weird-result-values",
+    "K": 0,
+    "Outcome": "Completed:{\u0022q\u0022:\u0022she said \\\u0022hi\\\u0022\\n\\ttab \\\\ back \u003C/script\u003E\u0022,\u0022u\u0022:\u0022h\u00E9llo \u4E16\u754C \uD83C\uDF89 \u2028\u0022,\u0022n\u0022:null,\u0022arr\u0022:[1,2.5,-1e-7,9007199254740991,true,null,\u0022\u0022],\u0022json\u0022:\u0022{\\\u0022a\\\u0022:1}\u0022,\u0022resultJson\u0022:\u0022x\u0022,\u0022nested\u0022:{\u0022deep\u0022:{\u0022x\u0022:1}}}",
+    "Log": []
+  },
+  {
+    "Version": "0.2.0",
+    "Scenario": "json-looking-string-result",
+    "K": 0,
+    "Outcome": "Completed:string:{\u0022looks\u0022:\u0022like json\u0022}",
+    "Log": []
+  },
+  {
+    "Version": "0.2.0",
+    "Scenario": "null-result",
+    "K": 0,
+    "Outcome": "Completed:null:object",
+    "Log": []
+  },
+  {
+    "Version": "0.2.0",
+    "Scenario": "numbers-result",
+    "K": 0,
+    "Outcome": "Completed:[0,-5,3.14159,1e\u002B21,9223372036854776000,0]",
+    "Log": []
+  },
+  {
+    "Version": "0.2.0",
+    "Scenario": "empties-result",
+    "K": 0,
+    "Outcome": "Completed:[\u0022\u0022,[],{},false,0]",
+    "Log": []
+  },
+  {
+    "Version": "0.2.0",
+    "Scenario": "date-result",
+    "K": 0,
+    "Outcome": "Completed:string:2024-02-29T23:59:59.000Z",
+    "Log": []
+  },
+  {
+    "Version": "0.2.0",
+    "Scenario": "promise-all-steps",
+    "K": 0,
+    "Outcome": "Completed:abc",
+    "Log": []
+  },
+  {
+    "Version": "0.2.0",
+    "Scenario": "promise-all-step-and-sleep",
+    "K": 0,
+    "Outcome": "Completed:x",
+    "Log": []
+  },
+  {
+    "Version": "0.2.0",
+    "Scenario": "promise-all-two-sleeps",
+    "K": 0,
+    "Outcome": "Completed:done",
+    "Log": [
+      "mark[\u0022after\u0022]"
+    ]
+  },
+  {
+    "Version": "0.2.0",
+    "Scenario": "promise-all-two-sleeps",
+    "K": 1,
+    "Outcome": "Completed:done",
+    "Log": [
+      "mark[\u0022after\u0022]"
+    ]
+  },
+  {
+    "Version": "0.2.0",
+    "Scenario": "promise-race-steps",
+    "K": 0,
+    "Outcome": "Completed:first",
+    "Log": []
+  },
+  {
+    "Version": "0.2.0",
+    "Scenario": "race-approve-vs-sleep",
+    "K": 0,
+    "Outcome": "Completed:approved:yes",
+    "Log": [
+      "mark[\u0022approved:yes\u0022]"
+    ]
+  },
+  {
+    "Version": "0.2.0",
+    "Scenario": "unawaited-step-before-sleep",
+    "K": 0,
+    "Outcome": "Completed:after",
+    "Log": [
+      "echo[\u0022after\u0022]"
+    ]
+  },
+  {
+    "Version": "0.2.0",
+    "Scenario": "step-inside-then-of-sleep",
+    "K": 0,
+    "Outcome": "Completed:in-then",
+    "Log": [
+      "echo[\u0022in-then\u0022]"
+    ]
+  },
+  {
+    "Version": "0.2.0",
+    "Scenario": "many-steps-then-sleep",
+    "K": 0,
+    "Outcome": "Completed:sum=44895",
+    "Log": [
+      "echo[0]",
+      "echo[1]",
+      "echo[2]",
+      "echo[3]",
+      "echo[4]",
+      "echo[5]",
+      "echo[6]",
+      "echo[7]",
+      "echo[8]",
+      "echo[9]"
+    ]
+  },
+  {
+    "Version": "0.2.0",
+    "Scenario": "object-resume-value",
+    "K": 0,
+    "Outcome": "Completed:{\u0022name\u0022:\u0022Zo\u00EB \\\u0022Q\\\u0022\u0022,\u0022items\u0022:[1,2,3],\u0022nested\u0022:{\u0022ok\u0022:true}}",
+    "Log": [
+      "mark[3]"
+    ]
+  },
+  {
+    "Version": "0.2.0",
+    "Scenario": "string-resume-value-special",
+    "K": 0,
+    "Outcome": "Completed:line1\nline2 \u0022quoted\u0022 \\ \uD83C\uDF89|25",
+    "Log": []
+  },
+  {
+    "Version": "0.2.0",
+    "Scenario": "uncaught-error-after-resume",
+    "K": 0,
+    "Outcome": "Faulted",
+    "Log": [
+      "fail[\u0022late\u0022]"
+    ]
+  },
+  {
+    "Version": "0.2.0",
+    "Scenario": "step-args-objects",
+    "K": 0,
+    "Outcome": "Completed:approved=true",
+    "Log": [
+      "echo[\u0022approved=true\u0022]"
+    ]
+  },
+  {
+    "Version": "0.2.0",
+    "Scenario": "retry-then-success",
+    "K": 0,
+    "Outcome": "Completed:recovered",
+    "Log": [
+      "flaky[]",
+      "mark[\u0022recovered\u0022]"
+    ]
+  },
+  {
+    "Version": "0.2.0",
+    "Scenario": "retry-after-completed-steps",
+    "K": 0,
+    "Outcome": "Completed:a:recovered",
+    "Log": [
+      "flaky[]"
+    ]
+  },
+  {
+    "Version": "0.2.0",
+    "Scenario": "math-random-after-sleep",
+    "K": 0,
+    "Outcome": "Completed:ok",
+    "Log": []
+  },
+  {
+    "Version": "0.2.0",
+    "Scenario": "date-now-before-sleep",
+    "K": 0,
+    "Outcome": "Completed:7200000",
+    "Log": []
+  },
+  {
+    "Version": "0.2.0",
+    "Scenario": "date-now-across-two-sleeps",
+    "K": 0,
+    "Outcome": "Completed:3600000:7200000",
+    "Log": []
+  },
+  {
+    "Version": "0.2.0",
+    "Scenario": "date-now-across-two-sleeps",
+    "K": 1,
+    "Outcome": "Completed:0:7200000",
+    "Log": []
+  },
+  {
+    "Version": "0.2.0",
+    "Scenario": "es-module",
+    "K": 0,
+    "Outcome": "Completed:mod!",
+    "Log": []
+  },
+  {
+    "Version": "0.2.0",
+    "Scenario": "live-args",
+    "K": 0,
+    "Outcome": "Completed:hi ann/hi bob",
+    "Log": [
+      "greet:ann",
+      "greet:bob"
+    ]
+  },
+  {
+    "Version": "0.2.0",
+    "Scenario": "sequential-suspends-different-kinds",
+    "K": 0,
+    "Outcome": "Completed:true:fine",
+    "Log": [
+      "mark[\u0022approved:true\u0022]"
+    ]
+  },
+  {
+    "Version": "0.2.0",
+    "Scenario": "sequential-suspends-different-kinds",
+    "K": 1,
+    "Outcome": "Completed:true:fine",
+    "Log": [
+      "mark[\u0022approved:true\u0022]"
+    ]
+  },
+  {
+    "Version": "0.2.0",
+    "Scenario": "sequential-suspends-different-kinds",
+    "K": 2,
+    "Outcome": "Completed:true:fine",
+    "Log": []
+  },
+  {
+    "Version": "0.2.0",
+    "Scenario": "conditional-path-from-resume",
+    "K": 0,
+    "Outcome": "Completed:a",
+    "Log": [
+      "mark[\u0022A1\u0022]",
+      "mark[\u0022A2\u0022]"
+    ]
+  },
+  {
+    "Version": "0.2.0",
+    "Scenario": "conditional-path-from-resume",
+    "K": 1,
+    "Outcome": "Completed:a",
+    "Log": [
+      "mark[\u0022A2\u0022]"
+    ]
+  },
+  {
+    "Version": "0.2.0",
+    "Scenario": "async-steps-sequence",
+    "K": 0,
+    "Outcome": "Completed:3",
+    "Log": [
+      "asyncEcho[2]"
+    ]
+  },
+  {
+    "Version": "0.2.0",
+    "Scenario": "closure-state-across-suspends",
+    "K": 0,
+    "Outcome": "Completed:n=3",
+    "Log": [
+      "echo[1]",
+      "echo[1]"
+    ]
+  },
+  {
+    "Version": "0.2.0",
+    "Scenario": "closure-state-across-suspends",
+    "K": 1,
+    "Outcome": "Completed:n=3",
+    "Log": [
+      "echo[1]"
+    ]
+  },
+  {
+    "Version": "0.2.0",
+    "Scenario": "class-based",
+    "K": 0,
+    "Outcome": "Completed:Z9,true",
+    "Log": [
+      "charge[]"
+    ]
+  },
+  {
+    "Version": "0.2.0",
+    "Scenario": "resume-null-explicit",
+    "K": 0,
+    "Outcome": "Completed:undefined",
+    "Log": []
+  },
+  {
+    "Version": "0.2.0",
+    "Scenario": "event-single",
+    "K": 0,
+    "Outcome": "Completed:paid 100",
+    "Log": [
+      "mark[100]"
+    ]
+  },
+  {
+    "Version": "0.2.0",
+    "Scenario": "event-multi",
+    "K": 0,
+    "Outcome": "Completed:cancel:{\u0022reason\u0022:\u0022x\u0022}",
+    "Log": []
+  },
+  {
+    "Version": "0.2.0",
+    "Scenario": "event-timeout",
+    "K": 0,
+    "Outcome": "Completed:timeout:TimeoutError",
+    "Log": [
+      "mark[\u0022TimeoutError\u0022]"
+    ]
+  },
+  {
+    "Version": "0.2.0",
+    "Scenario": "event-two-sequential",
+    "K": 0,
+    "Outcome": "Completed:12",
+    "Log": [
+      "mark[\u0022between\u0022]"
+    ]
+  },
+  {
+    "Version": "0.2.0",
+    "Scenario": "event-two-sequential",
+    "K": 1,
+    "Outcome": "Completed:12",
+    "Log": []
+  },
+  {
+    "Version": "0.2.0",
+    "Scenario": "event-race-first-observed",
+    "K": 0,
+    "Outcome": "Completed:a1",
+    "Log": []
+  },
+  {
+    "Version": "0.2.0",
+    "Scenario": "event-after-steps-and-sleep",
+    "K": 0,
+    "Outcome": "Completed:shipped 1Z",
+    "Log": []
+  },
+  {
+    "Version": "0.2.0",
+    "Scenario": "event-after-steps-and-sleep",
+    "K": 1,
+    "Outcome": "Completed:shipped 1Z",
+    "Log": []
+  },
+  {
+    "Version": "0.2.0",
+    "Scenario": "policy-step",
+    "K": 0,
+    "Outcome": "Completed:ok after retries",
+    "Log": []
+  },
+  {
+    "Version": "0.2.0",
+    "Scenario": "fetch-json",
+    "K": 0,
+    "Outcome": "Completed:200:/orders/1:a\u0022b:application/json; charset=utf-8",
+    "Log": []
+  },
+  {
+    "Version": "0.2.0",
+    "Scenario": "fetch-then-event",
+    "K": 0,
+    "Outcome": "Completed:/a|{\u0022path\u0022:\u0022/b\u0022,\u0022quote\u0022:\u0022a\\u0022b\u0022,\u0022n\u0022:7}",
+    "Log": [
+      "http GET /b?x=5"
+    ]
+  }
+]
