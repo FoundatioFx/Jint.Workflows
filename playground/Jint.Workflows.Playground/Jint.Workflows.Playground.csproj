@@ -1,0 +1,28 @@
+<Project Sdk="Microsoft.NET.Sdk.WebAssembly">
+  <!-- The .NET side of the docs site's playground: Jint.Workflows compiled to WebAssembly and booted by
+       playground/web/public/worker.js inside a Web Worker, so a script that never stops only blocks a thread the
+       page can terminate. `npm run playground:build` in docs/ publishes it. It isn't in the solution, so the
+       regular build and test jobs don't need the WebAssembly SDK. -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <IsPackable>false</IsPackable>
+    <!-- [JSExport] and [JSImport] are source generated into unsafe code. -->
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <PublishTrimmed>true</PublishTrimmed>
+    <!-- The worker imports _framework/dotnet.js by that name. -->
+    <WasmFingerprintAssets>false</WasmFingerprintAssets>
+    <!-- GitHub Pages compresses on its own. -->
+    <CompressionEnabled>false</CompressionEnabled>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <UseSystemResourceKeys>false</UseSystemResourceKeys>
+    <!-- Proves the library works without reflection-based JSON (trimmed and Native AOT hosts). -->
+    <JsonSerializerIsReflectionEnabledByDefault>false</JsonSerializerIsReflectionEnabledByDefault>
+    <TreatWarningsAsErrors>false</TreatWarningsAsErrors>
+    <NoWarn>$(NoWarn);IL2104;IL2026;IL3050</NoWarn>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../src/Jint.Workflows/Jint.Workflows.csproj" />
+  </ItemGroup>
+</Project>

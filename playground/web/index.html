@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="color-scheme" content="dark" />
+    <meta name="description" content="Write a durable JavaScript workflow and watch it suspend, save its state, and replay. Jint.Workflows running in your browser." />
+    <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
+    <title>Jint.Workflows Playground</title>
+</head>
+<body>
+    <div id="app">
+        <header class="header">
+            <a class="brand" href="../" aria-label="Jint.Workflows docs"><span class="brand-mark">WF</span><strong>Jint<span>.Workflows</span></strong><span class="badge">PLAYGROUND</span></a>
+            <nav class="header-links"><a href="../guide/getting-started">Docs</a><a href="https://github.com/FoundatioFx/Jint.Workflows" target="_blank" rel="noreferrer">GitHub ↗</a></nav>
+        </header>
+        <section class="toolbar" aria-label="Playground controls">
+            <label class="select-label">Example <select id="examples" aria-label="Example"></select></label>
+            <button id="reset" title="Restore this example's code and arguments">Reset</button>
+            <button id="share" title="Copy a link to this script">Share</button>
+            <span id="description"></span>
+            <button id="run" class="primary" disabled>▶ Run <kbd>Ctrl ↵</kbd></button>
+        </section>
+        <main class="workspace">
+            <section class="code-pane" aria-label="Workflow script">
+                <div class="file-bar"><div id="file-tabs" role="tablist" aria-label="Files"></div></div>
+                <div class="editor-tools"><span id="active-file"></span><span id="file-note"></span><span class="spacer"></span><button id="format-file">Format</button></div>
+                <div id="editor" aria-label="Workflow editor"></div>
+                <footer class="editor-status"><span id="cursor">Ln 1, Col 1</span><span id="save-state">Saved locally</span><button id="problems-status" class="status-button">0 problems</button><span class="spacer"></span><span id="versions">Starting .NET…</span></footer>
+            </section>
+            <aside class="output-pane" aria-label="Execution">
+                <div class="output-heading"><strong>Execution</strong><span id="run-status" role="status">Ready</span></div>
+                <div class="clock-row"><span>Workflow time</span><strong id="clock">not started</strong></div>
+                <section id="waiting" aria-label="What the run is waiting on" hidden><h3 id="waiting-title">WAITING ON</h3><div id="suspensions"></div></section>
+                <div class="output-tabs" role="tablist" aria-label="Execution panels">
+                    <button id="timeline-tab" role="tab" aria-selected="true" aria-controls="timeline-panel">Timeline</button>
+                    <button id="journal-tab" role="tab" aria-selected="false" aria-controls="journal-panel">Journal <span id="journal-count" class="count">0</span></button>
+                    <button id="state-tab" role="tab" aria-selected="false" aria-controls="state-panel">State</button>
+                    <button id="input-tab" role="tab" aria-selected="false" aria-controls="input-panel">Arguments</button>
+                </div>
+                <section id="timeline-panel" class="panel" role="tabpanel" aria-labelledby="timeline-tab">
+                    <div id="empty-result"><span class="empty-symbol">⏸</span><h2>Run a workflow, then wake it up.</h2><p>Each time it waits, its state is saved as JSON<br />and the engine is thrown away. Resuming replays it.</p></div>
+                    <div id="timeline"></div>
+                </section>
+                <section id="journal-panel" class="panel" role="tabpanel" aria-labelledby="journal-tab" hidden><p class="panel-hint">Every step result, timer and event, in call order. On resume the script runs from the top and these answer its awaits.</p><div id="journal"></div></section>
+                <section id="state-panel" class="panel" role="tabpanel" aria-labelledby="state-tab" hidden><div class="state-head"><span id="state-size">No state yet</span><button id="copy-state" disabled>Copy</button></div><pre id="state"></pre></section>
+                <section id="input-panel" class="panel" role="tabpanel" aria-labelledby="input-tab" hidden><label for="input">Arguments passed to <code>main(...)</code>, as a JSON array</label><textarea id="input" spellcheck="false" aria-label="Arguments JSON"></textarea><p>They're stored in the state, so every replay sees the same values.</p></section>
+                <div class="output-footer">Each wake-up builds a fresh engine from the saved JSON, the way your host would after a restart. Everything runs in your browser.</div>
+            </aside>
+        </main>
+        <div id="toast" role="alert" hidden></div>
+    </div>
+    <script type="module" src="./src/main.ts"></script>
+</body>
+</html>

@@ -22,8 +22,12 @@ Output: `docs/.vitepress/dist`.
 
 ## Structure
 
-- `index.md` — home hero
+- `index.md` — home hero and FAQ
 - `guide/*.md` — guide pages
-- `.vitepress/config.ts` — navigation, theme, search
+- `examples/*.md` — one page per playground example; scripts are imported from `../playground/examples/`
+- `.vitepress/config.ts` — navigation, theme, search, llms.txt generation
+- `.vitepress/theme/` — Mermaid diagrams and the "Copy page" button
+
+`npm run playground:build` builds the playground into `public/playground/` (git-ignored), served at `/playground/`.
 
 Deployed via `.github/workflows/docs.yml` on tag push.

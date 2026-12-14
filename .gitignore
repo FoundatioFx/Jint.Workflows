@@ -24,7 +24,12 @@ artifacts/
 docs/node_modules/
 docs/.vitepress/dist/
 docs/.vitepress/cache/
+docs/public/playground/
 
 ## OS
 [Tt]humbs.db
 .DS_Store
+
+## Playground
+playground/web/node_modules/
+playground/web/public/_framework/

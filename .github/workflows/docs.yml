@@ -33,8 +33,19 @@ jobs:
       with:
         node-version: 24
 
+    - name: Setup .NET
+      uses: actions/setup-dotnet@v5
+      with:
+        dotnet-version: 10.0.x
+
     - name: Install dependencies
-      run: npm install
+      run: npm ci
+      working-directory: docs
+
+    # Jint.Workflows compiled to WebAssembly plus the Monaco page, into docs/public/playground/.
+    # --check drives every example through the published runtime before the site is built.
+    - name: Build the playground
+      run: npm run playground:build -- --check
       working-directory: docs
 
     - name: Build documentation

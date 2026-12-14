@@ -11,6 +11,8 @@ Durable JavaScript workflows for .NET using [Jint](https://github.com/sebastienr
 
 Influenced by Vercel's [Workflow SDK](https://workflow-sdk.dev/), adapted for the .NET / Jint environment.
 
+**[Try it in the playground](https://workflow.foundatio.dev/playground/)**: write a workflow in your browser and watch it suspend, save its state and replay. It covers AI approval, drip emails, durable retries and agent patterns. See the [examples](https://workflow.foundatio.dev/examples/) for the host code a real app needs.
+
 ## ✨ Features
 
 - 💾 **Tiny, portable state** — serialized state is a compact JSON journal of results; store it anywhere
@@ -18,11 +20,14 @@ Influenced by Vercel's [Workflow SDK](https://workflow-sdk.dev/), adapted for th
 - 🔁 **Deterministic replay** — `Date.now()`, `new Date()`, `Math.random()` overridden for stable replays
 - 🛡️ **Journaled side effects** — step functions execute once and replay from cache
 - 🩹 **Policy-based retries** — attach Foundatio.Resilience policies for in-process retry, or throw `RetryableStepException` for durable cross-restart retries
-- 🌐 **Browser-compatible `fetch`** — opt-in WHATWG `fetch` with `.json()`, `.text()`, `.clone()`
+- 🌐 **Browser-compatible `fetch`** — opt-in WHATWG `fetch` with `.json()`, `.text()`, `.clone()`, a host allow-list, and a public-network-only handler for untrusted scripts
 - 📣 **Named external events** — `waitForEvent('name')` single or multi-event, with timeout support
-- 🔀 **Fan-out/fan-in** — `Promise.all` and `Promise.race` over steps and suspends
+- 🔀 **Concurrent steps** — steps return promises; `Promise.all` runs async steps at once and replays them in the recorded order
+- ⚡ **Async API** — `RunWorkflowAsync` and friends wait on I/O without blocking threads
 - ♾️ **Continue As New** — restart with a fresh journal to avoid unbounded growth
-- 🛠️ **Journal compatibility check** — script drift fails fast with a clear diagnostic
+- 🛠️ **Journal compatibility check** — script drift fails fast with a clear diagnostic, and `ReplayWorkflow` checks saved states against a new script in CI
+- 🔑 **Idempotency keys** — `StepContext.Current.StepId` is stable across retries and replays
+- 🚧 **Built for untrusted scripts** — size limits, safe error messages, and an SSRF-safe `fetch`
 
 ## 🚀 Get Started
 
@@ -53,7 +58,7 @@ var result = workflow.RunWorkflow(script, "processOrder", "ORD-001");
 var json = result.State!.Serialize();  // persist anywhere
 
 // ... 3 days later, in a different process
-var resumed = workflow.ResumeWorkflow(script, json);
+var resumed = workflow.ResumeWorkflow(script, WorkflowState.Deserialize(json));
 ```
 
 **👉 [Getting Started Guide](https://workflow.foundatio.dev/guide/getting-started)** — step-by-step setup, step functions, suspend functions, and replay.

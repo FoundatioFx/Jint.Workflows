@@ -4,7 +4,7 @@ The script is not part of the serialized state. You pass it on every run and res
 
 ## The rule
 
-The journal records the sequence of awaited operations by `(type, name)`. When the workflow resumes, the script is re-executed and each `await` is matched against the journal position-by-position.
+The journal records every step and suspend call by `(type, name)`, in call order. When the workflow resumes, the script is re-executed and each call is matched against the journal slot by slot, and recorded results are delivered in their recorded order.
 
 **An edit is safe if the journaled prefix still matches.**
 
@@ -34,10 +34,12 @@ Anything that reorders, removes, or renames operations in the journaled prefix:
 
 ## How the engine detects drift
 
-On replay, each `await` validates that the journal entry at its slot matches:
+On replay, each call validates that the journal entry at its slot matches:
 
-- **Type match** — step vs. suspend vs. step_error
-- **Name match** — the step function name (suspend journal entries don't record a name, so only type is checked)
+- **Type match** — step (including `step_error` and `retry`) vs. suspend
+- **Name match** — the step or suspend function name
+
+The engine also fails when the script schedules a new call before the journal has finished replaying, or doesn't schedule a call the journal recorded.
 
 On mismatch, the engine throws `JournalCompatibilityException` with:
 
@@ -47,6 +49,8 @@ On mismatch, the engine throws `JournalCompatibilityException` with:
 - A pointer to this page
 
 The workflow is returned as `WorkflowStatus.Faulted` with the compat exception attached. No cached value is silently returned with the wrong shape.
+
+To check a change before deploying it, replay saved states against the new script: see [Testing Script Changes](./testing).
 
 ## Design for change
 
@@ -58,7 +62,7 @@ Two patterns keep you out of trouble:
 
 ```javascript
 async function processBatch(batchId, version) {
-    if (version !== 'v2' && canUpgrade()) {
+    if (version !== 'v2' && await canUpgrade()) {   // steps return promises: await them
         continueAsNew(batchId, 'v2');   // restart under v2 semantics
     }
     // ... v2 logic from here ...
@@ -74,3 +78,23 @@ If you discover you need an unsafe change, your options are:
 3. **Abandon the old state.** For non-critical workflows, discard and re-run.
 
 The engine's fail-fast check means you'll find out at resume time with a clear error — not silently producing wrong results.
+
+## State format versions
+
+`WorkflowState.Version` is the format of the serialized state, separate from your script's version. Version 3 records, for each slot, the order its result was delivered and the workflow time at that point, plus placeholders for pending suspensions and retries. `WorkflowState.Deserialize` refuses states from a newer version of the library.
+
+### Upgrading from 0.1 or 0.2
+
+States saved by 0.1.x and 0.2.x (format version 2) resume without changes: deserialize them and call `ResumeWorkflow`, `RaiseEvent`, or `TimeoutEvent` as before. The first resume upgrades the state, and the state it returns is version 3. The test suite resumes a corpus of real states saved by both packages to check this.
+
+Where the old versions mishandled their own saved states, the upgraded resume gives the correct result instead of repeating the old behavior:
+
+- **Caught step errors:** 0.1/0.2 couldn't resume a state containing a failed step (`step_error`); it resumes now, and the script gets the original message.
+- **Durable retries:** 0.1/0.2 never saved `isRetry`, so a saved retry looked like an ordinary suspension (0.2 faulted on resume; 0.1 gave the step a `null` result). Resuming one now re-runs the step.
+- **Steps scheduled while a wait was pending,** e.g. `Promise.all([waitForEvent('x'), notify()])`: 0.1/0.2 stored the step in the wait's place and couldn't resume. Resuming now puts the wait back in its place.
+- **Several pending waits,** e.g. `Promise.all([sleep('1h'), sleep('2h')])`: as before, the first resume resolves the first wait and the others are scheduled again. After that, each keeps its own slot.
+- **Values with `U+2028`/`U+2029` characters** in step results, and `.then()` on a resumed suspension, which failed in 0.1/0.2, work.
+
+Values the old versions recorded stay as they were: `Date.now()` read before an old suspension still replays as the start time, and 0.1's `Math.random()` sequence was seeded per process, so a script that branched on `Math.random()` before an old suspension couldn't be resumed reliably in any version.
+
+A `continueAsNew` state saved by 0.1/0.2 has an empty journal, which looks the same as a workflow suspended at its first `await`; `ResumeWorkflow` treats it as the latter, as 0.1/0.2 did. Start those with `RunWorkflow(script, state.EntryPoint, args)` using the arguments from `state.ArgumentsJson`. States from `continueAsNew` saved by this version start with `ResumeWorkflow`.

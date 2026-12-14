@@ -6,10 +6,13 @@
   "scripts": {
     "dev": "vitepress dev",
     "build": "vitepress build",
-    "preview": "vitepress preview"
+    "preview": "vitepress preview",
+    "playground:build": "node ../playground/build.mjs"
   },
   "devDependencies": {
     "@types/node": "^24.0.0",
-    "vitepress": "^2.0.0-alpha.16"
+    "mermaid": "^12.4.1",
+    "vitepress": "^2.0.0-alpha.16",
+    "vitepress-plugin-llms": "^1.15.0"
   }
 }
