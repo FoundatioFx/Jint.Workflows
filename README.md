@@ -158,4 +158,4 @@ Contributions are welcome! See the [documentation](https://workflow.foundatio.de
 
 ## 📄 License
 
-Apache-2.0 License
+[Apache-2.0](LICENSE.txt)
