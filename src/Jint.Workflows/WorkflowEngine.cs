@@ -840,8 +840,8 @@ public sealed class WorkflowEngine
                         await tracker.DeliverNextLiveAsync().ConfigureAwait(false);
                     }
                     // Interpreter limits apply to each activation (the code that runs in response
-                    // to one result), not to the whole replay; this also measures memory on the
-                    // thread the script is now running on.
+                    // to one result), not to the whole replay. Delivering a result resets them
+                    // just before the script continues; reset again for queued jobs that run here.
                     engine.Constraints.Reset();
                     engine.Advanced.ProcessTasks();
                 }

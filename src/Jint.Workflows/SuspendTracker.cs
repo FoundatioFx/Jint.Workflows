@@ -432,15 +432,28 @@ internal sealed class WorkflowTracker
 
         if (entry.Type == JournalEntry.StepErrorType)
         {
-            promise.Reject(CreateJsError(entry.Error ?? "Step failed", entry.Code, entry.Name));
+            Settle(promise, CreateJsError(entry.Error ?? "Step failed", entry.Code, entry.Name), rejected: true);
         }
         else
         {
-            promise.Resolve(entry.ResultJson is null
+            Settle(promise, entry.ResultJson is null
                 ? JsValue.Undefined
-                : WorkflowEngine.ParseJsonToJsValue(_engine, entry.ResultJson));
+                : WorkflowEngine.ParseJsonToJsValue(_engine, entry.ResultJson), rejected: false);
         }
         return true;
+    }
+
+    /// <summary>
+    /// Resolve or reject a script promise. Settling it runs the script's continuation right
+    /// away, on the calling thread, so the interpreter limits are reset here first: each
+    /// activation gets its own budget, and Jint's memory limit, which only measures on the
+    /// thread its constraints were last reset on, measures the thread the script runs on.
+    /// </summary>
+    private void Settle(ManualPromise promise, JsValue value, bool rejected)
+    {
+        _engine.Constraints.Reset();
+        if (rejected) promise.Reject(value);
+        else promise.Resolve(value);
     }
 
     /// <summary>
@@ -498,7 +511,7 @@ internal sealed class WorkflowTracker
         void Fail(string message, string? code)
         {
             NewJournal[slot] = new JournalEntry(JournalEntry.StepErrorType, name, null, _nextSeq++, NowMs, attempt: previousAttempts, error: message, code: code);
-            promise.Reject(CreateJsError(message, code, name));
+            Settle(promise, CreateJsError(message, code, name), rejected: true);
         }
 
         if (outcome.Exception is { } ex)
@@ -555,7 +568,7 @@ internal sealed class WorkflowTracker
         NewJournal[slot] = new JournalEntry(JournalEntry.StepType, name, resultJson, _nextSeq++, NowMs, attempt: previousAttempts);
         // Resolve with the parsed JSON, not the CLR object, so the first run sees
         // exactly what replay will see.
-        promise.Resolve(resultJson is null ? JsValue.Undefined : WorkflowEngine.ParseJsonToJsValue(_engine, resultJson));
+        Settle(promise, resultJson is null ? JsValue.Undefined : WorkflowEngine.ParseJsonToJsValue(_engine, resultJson), rejected: false);
     }
 
     /// <summary>

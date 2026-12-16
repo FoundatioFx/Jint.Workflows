@@ -553,13 +553,26 @@ public class OperationsTests
     [Fact]
     public async Task MemoryLimit_StillAppliesAfterAnAsyncStep()
     {
-        var workflow = new WorkflowEngine(o => o.LimitMemory(50_000_000));
-        workflow.RegisterStepFunction("slow", async (_, ct) => { await Task.Delay(20, ct); return 1; });
+        // The script continues on the thread the step finished on, and Jint only measures memory
+        // on the thread its limits were last reset on. Run many at once so steps finish on other
+        // threads: before the fix, most of these got past the limit.
+        var results = await Task.WhenAll(Enumerable.Range(0, 16).Select(_ => Task.Run(async () =>
+        {
+            var workflow = new WorkflowEngine(o => o.LimitMemory(50_000_000));
+            workflow.RegisterStepFunction("slow", async (_, ct) => { await Task.Delay(20, ct); return 1; });
+            workflow.RegisterStepFunction("fail", async (_, ct) => { await Task.Delay(20, ct); throw new StepException("nope"); });
+            return await workflow.RunWorkflowAsync(@"
+                async function main() {
+                    await slow();
+                    try { await fail(); } catch { const s = 'x'.repeat(1e8); return s.length; }
+                }", "main");
+        })));
 
-        var result = await workflow.RunWorkflowAsync("async function main() { await slow(); const s = 'x'.repeat(1e8); return s.length; }", "main");
-
-        Assert.Equal(WorkflowStatus.Faulted, result.Status);
-        Assert.IsType<Jint.Runtime.MemoryLimitExceededException>(result.Exception);
+        Assert.All(results, result =>
+        {
+            Assert.Equal(WorkflowStatus.Faulted, result.Status);
+            Assert.IsType<Jint.Runtime.MemoryLimitExceededException>(result.Exception);
+        });
     }
 
     [Fact]
