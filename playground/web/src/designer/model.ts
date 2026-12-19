@@ -1,0 +1,341 @@
+// The designer's document model. A script is a tree: a list of blocks, where some blocks (if,
+// loops, parallel...) hold lists of their own. Async code is already shaped like this, which is
+// why the designer is a structured flow and not a free-form graph: every diagram is valid code,
+// and code the designer generates parses back into the same diagram.
+
+/** `workflow`: durable JavaScript (sleep, waitForEvent...). `script`: a plain TypeScript script. */
+export type Mode = 'workflow' | 'script';
+
+/** The shape of a value, used for the data picker, validation and TypeScript types. */
+export type Shape =
+    | { type: 'string' | 'number' | 'boolean' | 'any' | 'null' }
+    | { type: 'object'; fields: Field[] }
+    | { type: 'array'; of: Shape };
+
+export interface Field {
+    name: string;
+    shape: Shape;
+    /** Shown in the data picker and test forms. */
+    label?: string;
+    optional?: boolean;
+}
+
+/** One input of the script: a parameter of `main`. */
+export interface Param {
+    name: string;
+    shape: Shape;
+    /** A sample value (JSON) for test runs. */
+    sample?: unknown;
+    /** A default value as code, e.g. `1`. */
+    defaultCode?: string;
+}
+
+/** A piece of text with values from earlier steps mixed in: `Hi {user.name}!` */
+export type TextPart = string | { expr: string };
+
+/** A value given to a step or a block setting. */
+export type Value =
+    | { t: 'text'; parts: TextPart[] }
+    | { t: 'number'; v: number }
+    | { t: 'bool'; v: boolean }
+    | { t: 'null' }
+    /** A value from earlier: a variable or a path into one, e.g. `review.approved`. */
+    | { t: 'ref'; path: string }
+    | { t: 'list'; items: Value[] }
+    | { t: 'object'; entries: { key: string; value: Value }[] }
+    /** Anything else, as a JavaScript expression. */
+    | { t: 'expr'; code: string };
+
+export type Operator =
+    | 'eq' | 'neq' | 'gt' | 'gte' | 'lt' | 'lte'
+    | 'contains' | 'notContains' | 'startsWith' | 'endsWith'
+    | 'truthy' | 'falsy';
+
+export interface Rule {
+    left: Value;
+    op: Operator;
+    right?: Value;
+}
+
+export type Condition =
+    | { t: 'rules'; join: 'and' | 'or'; rules: Rule[] }
+    | { t: 'expr'; code: string };
+
+export type DurationUnit = 's' | 'm' | 'h' | 'd' | 'w';
+
+interface BlockBase {
+    id: string;
+    /** A note shown on the card and written as a comment above the code. */
+    note?: string;
+}
+
+/** Calls a host function (a step): `const draft = await askLLM(prompt)` */
+export interface CallBlock extends BlockBase {
+    kind: 'call';
+    fn: string;
+    args: Record<string, Value | undefined>;
+    /** Save the result under this name. */
+    saveAs?: string;
+}
+
+/** `await sleep('3d')` */
+export interface WaitBlock extends BlockBase {
+    kind: 'wait';
+    duration: Value;
+}
+
+/** `await waitForEvent('review', { timeout: '3d' })`. */
+export interface EventBlock extends BlockBase {
+    kind: 'event';
+    event: string;
+    saveAs?: string;
+    /** What the event carries, for the data picker and the "send event" form. */
+    payload?: Shape;
+    timeout?: Value;
+    /**
+     * What happens when the timeout passes: `branch` runs `onTimeout` (try/catch on TimeoutError),
+     * `value` continues with `timeoutValue`, `fail` lets the TimeoutError end the run.
+     */
+    onTimeoutMode?: 'branch' | 'value' | 'fail';
+    /** The steps run when the event arrives (branch mode). */
+    received?: Block[];
+    onTimeout?: Block[];
+    timeoutValue?: Value;
+}
+
+export interface IfBlock extends BlockBase {
+    kind: 'if';
+    condition: Condition;
+    then: Block[];
+    else: Block[];
+}
+
+export interface SwitchCase {
+    id: string;
+    values: Value[];
+    body: Block[];
+}
+
+/** Choose a path by value: `switch (category) { case 'billing': ... }` */
+export interface SwitchBlock extends BlockBase {
+    kind: 'switch';
+    subject: Value;
+    cases: SwitchCase[];
+    otherwise: Block[];
+}
+
+/** `for (const item of list) { ... }` */
+export interface ForEachBlock extends BlockBase {
+    kind: 'forEach';
+    list: Value;
+    item: string;
+    body: Block[];
+}
+
+/** `for (let round = 1; round <= 3; round++) { ... }` */
+export interface RepeatBlock extends BlockBase {
+    kind: 'repeat';
+    times: Value;
+    counter: string;
+    body: Block[];
+}
+
+/** `while (condition) { ... }` */
+export interface WhileBlock extends BlockBase {
+    kind: 'while';
+    condition: Condition;
+    body: Block[];
+}
+
+/** Leaves the innermost loop: `break` */
+export interface BreakBlock extends BlockBase {
+    kind: 'break';
+}
+
+export interface Branch {
+    id: string;
+    body: Block[];
+}
+
+/** Runs branches at the same time and waits for all of them: `await Promise.all([...])` */
+export interface ParallelBlock extends BlockBase {
+    kind: 'parallel';
+    branches: Branch[];
+}
+
+/** `try { ... } catch (error) { ... }` */
+export interface TryBlock extends BlockBase {
+    kind: 'try';
+    body: Block[];
+    errorName: string;
+    handler: Block[];
+}
+
+/** Saves a value: `let total = 0` or `total = total + item.price` */
+export interface SetBlock extends BlockBase {
+    kind: 'set';
+    name: string;
+    value: Value;
+}
+
+/** Writes to the run log: `console.log(message)` */
+export interface LogBlock extends BlockBase {
+    kind: 'log';
+    level: 'log' | 'info' | 'warn' | 'error';
+    message: Value;
+}
+
+/** Finishes the script: `return value` */
+export interface ReturnBlock extends BlockBase {
+    kind: 'return';
+    value?: Value;
+}
+
+/** Ends the run with an error: `throw new Error(message)` */
+export interface FailBlock extends BlockBase {
+    kind: 'fail';
+    message: Value;
+}
+
+/** Starts a fresh run with a new journal: `continueAsNew(...args)` */
+export interface ContinueBlock extends BlockBase {
+    kind: 'continueAsNew';
+    args: Value[];
+}
+
+/** Code the designer doesn't have a block for, kept as is. */
+export interface CodeBlock extends BlockBase {
+    kind: 'code';
+    code: string;
+}
+
+export type Block =
+    | CallBlock | WaitBlock | EventBlock | IfBlock | SwitchBlock | ForEachBlock | RepeatBlock | WhileBlock
+    | BreakBlock | ParallelBlock | TryBlock | SetBlock | LogBlock | ReturnBlock | FailBlock | ContinueBlock | CodeBlock;
+
+export type BlockKind = Block['kind'];
+
+export interface Doc {
+    mode: Mode;
+    name: string;
+    /** Written as the comment at the top of the file. */
+    description?: string;
+    params: Param[];
+    body: Block[];
+    /** Top-level code that isn't `main` or a type: constants, helper functions. Kept as is. */
+    prelude?: string;
+    /** Sample event payloads (JSON text) for test runs, by event name. */
+    samples?: Record<string, string>;
+}
+
+// ---- Helpers ----
+
+let counter = 0;
+export const newId = (prefix = 'b') => `${prefix}${(++counter).toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+
+export const text = (...parts: TextPart[]): Value => ({ t: 'text', parts });
+export const num = (v: number): Value => ({ t: 'number', v });
+export const bool = (v: boolean): Value => ({ t: 'bool', v });
+export const ref = (path: string): Value => ({ t: 'ref', path });
+export const expr = (code: string): Value => ({ t: 'expr', code });
+
+/** Every list of blocks a block holds, with a label for each. */
+export function childLists(block: Block): { key: string; label: string; blocks: Block[] }[] {
+    switch (block.kind) {
+        case 'if': return [{ key: 'then', label: 'Yes', blocks: block.then }, { key: 'else', label: 'No', blocks: block.else }];
+        case 'switch': return [...block.cases.map((c, i) => ({ key: `case:${c.id}`, label: `Case ${i + 1}`, blocks: c.body })), { key: 'otherwise', label: 'Otherwise', blocks: block.otherwise }];
+        case 'forEach': case 'repeat': case 'while': return [{ key: 'body', label: 'Each time', blocks: block.body }];
+        case 'parallel': return block.branches.map((b, i) => ({ key: `branch:${b.id}`, label: `Branch ${i + 1}`, blocks: b.body }));
+        case 'try': return [{ key: 'body', label: 'Try', blocks: block.body }, { key: 'handler', label: 'If it fails', blocks: block.handler }];
+        case 'event': return block.onTimeoutMode === 'branch' && block.timeout
+            ? [{ key: 'received', label: 'When it arrives', blocks: block.received ??= [] }, { key: 'onTimeout', label: 'If it times out', blocks: block.onTimeout ??= [] }]
+            : [];
+        default: return [];
+    }
+}
+
+/** Calls `visit` for every block, depth first, in document order. */
+export function walk(blocks: Block[], visit: (block: Block, parents: Block[]) => void, parents: Block[] = []) {
+    for (const block of blocks) {
+        visit(block, parents);
+        for (const list of childLists(block)) walk(list.blocks, visit, [...parents, block]);
+    }
+}
+
+export function findBlock(blocks: Block[], id: string): Block | undefined {
+    let found: Block | undefined;
+    walk(blocks, b => { if (b.id === id) found ??= b; });
+    return found;
+}
+
+/** The list that holds a block, and its index there. */
+export function locate(blocks: Block[], id: string): { list: Block[]; index: number; parent?: Block } | undefined {
+    const index = blocks.findIndex(b => b.id === id);
+    if (index >= 0) return { list: blocks, index };
+    for (const block of blocks) {
+        for (const list of childLists(block)) {
+            const found = locate(list.blocks, id);
+            if (found) return { ...found, parent: found.parent ?? block };
+        }
+    }
+    return undefined;
+}
+
+/** A deep copy with fresh ids, for duplicate and paste. */
+export function cloneBlock<T extends Block>(block: T): T {
+    const copy = structuredClone(block);
+    const refresh = (b: Block) => {
+        b.id = newId();
+        if (b.kind === 'switch') for (const c of b.cases) c.id = newId('c');
+        if (b.kind === 'parallel') for (const br of b.branches) br.id = newId('p');
+        // An event keeps its paths while they're hidden (no time limit), so refresh those too.
+        if (b.kind === 'event') { b.received?.forEach(refresh); b.onTimeout?.forEach(refresh); return; }
+        for (const list of childLists(b)) list.blocks.forEach(refresh);
+    };
+    refresh(copy);
+    return copy;
+}
+
+/** True for blocks after which nothing in the same list runs. */
+export const ends = (block: Block) => block.kind === 'return' || block.kind === 'fail' || block.kind === 'continueAsNew' || block.kind === 'break';
+
+/** True when every path through the list ends the script (return, fail...). */
+export function alwaysEnds(blocks: Block[]): boolean {
+    for (const b of blocks) {
+        if (b.kind === 'return' || b.kind === 'fail' || b.kind === 'continueAsNew') return true;
+        if (b.kind === 'if' && alwaysEnds(b.then) && alwaysEnds(b.else)) return true;
+        if (b.kind === 'switch' && alwaysEnds(b.otherwise) && b.cases.every(c => alwaysEnds(c.body))) return true;
+    }
+    return false;
+}
+
+export function emptyDoc(mode: Mode): Doc {
+    return mode === 'workflow'
+        ? { mode, name: 'My workflow', params: [{ name: 'input', shape: { type: 'object', fields: [{ name: 'email', shape: { type: 'string' } }] }, sample: { email: 'ada@example.com' } }], body: [] }
+        : { mode, name: 'My script', params: [{ name: 'input', shape: { type: 'object', fields: [{ name: 'amount', shape: { type: 'number' } }] }, sample: { amount: 100 } }], body: [] };
+}
+
+export const durationText = (amount: number, unit: DurationUnit) => `${amount}${unit}`;
+
+export const UNIT_LABELS: Record<DurationUnit, [string, string]> = {
+    s: ['second', 'seconds'], m: ['minute', 'minutes'], h: ['hour', 'hours'], d: ['day', 'days'], w: ['week', 'weeks'],
+};
+
+/** Reads a duration value like `'3d'` or `'1h30m'` as amount and unit, when it's that simple. */
+export function parseDuration(value: Value | undefined): { amount: number; unit: DurationUnit } | undefined {
+    if (!value) return undefined;
+    if (value.t === 'text' && value.parts.length === 1 && typeof value.parts[0] === 'string') {
+        const m = /^(\d+(?:\.\d+)?)\s*(s|m|h|d|w)$/.exec(value.parts[0].trim());
+        if (m) return { amount: Number(m[1]), unit: m[2] as DurationUnit };
+    }
+    if (value.t === 'text' && value.parts.length === 0) return undefined;
+    return undefined;
+}
+
+export function describeDuration(value: Value | undefined): string {
+    const d = parseDuration(value);
+    if (d) return `${d.amount} ${UNIT_LABELS[d.unit][d.amount === 1 ? 0 : 1]}`;
+    if (value?.t === 'number') return `${value.v} ms`;
+    if (value?.t === 'text' && value.parts.length === 1 && typeof value.parts[0] === 'string') return value.parts[0];
+    return 'a while';
+}

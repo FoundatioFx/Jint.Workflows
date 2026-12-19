@@ -33,3 +33,5 @@ docs/public/playground/
 ## Playground
 playground/web/node_modules/
 playground/web/public/_framework/
+playground/web/test-results/
+playground/web/playwright-report/

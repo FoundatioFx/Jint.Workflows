@@ -6,7 +6,7 @@ description: An LLM drafts a support reply, a person approves it, then it's sent
 
 An LLM drafts a support reply, a person approves or edits it, and only then is it sent. If nobody reviews it in three days, it escalates.
 
-[Open in the playground](/playground/#example=ai-approval){target="_self"}
+[Open in the playground](/playground/#example=ai-approval){target="_self"} · [Open in the designer](/playground/designer/#example=ai-approval){target="_self"}
 
 ## The script
 

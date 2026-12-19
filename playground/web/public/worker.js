@@ -4,12 +4,17 @@
 //
 // Page -> worker: { type: "activate", id, request }
 // Worker -> page: { type: "ready", versions, bootMs } once, { type: "fatal", message } if .NET can't start,
+//                 { type: "trace", id, event } while an activation with request.trace runs,
 //                 { type: "done", id, response, fatal }.
 const started = performance.now();
 const { dotnet } = await import('./_framework/dotnet.js' + new URL(import.meta.url).search);
 
+// The activation in progress, so trace events reach the page tagged with the right id.
+let activeId = 0;
+
 const exportsPromise = (async () => {
     const runtime = await dotnet.create();
+    runtime.setModuleImports('playground', { trace: json => postMessage({ type: 'trace', id: activeId, event: JSON.parse(json) }) });
     const assemblyExports = await runtime.getAssemblyExports(runtime.getConfig().mainAssemblyName);
     return assemblyExports.Jint.Workflows.Playground.PlaygroundExports;
 })();
@@ -27,6 +32,7 @@ self.onmessage = ({ data }) => {
         const exports = await exportsPromise;
         let response;
         let fatal = false;
+        activeId = data.id;
         try {
             response = JSON.parse(await exports.Activate(JSON.stringify(data.request)));
         } catch (error) {

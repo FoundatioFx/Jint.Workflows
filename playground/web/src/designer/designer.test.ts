@@ -1,0 +1,285 @@
+import { readFileSync, readdirSync } from 'node:fs';
+import { join } from 'node:path';
+import { describe, expect, it } from 'vitest';
+import { playgroundCatalog } from './catalog';
+import { generate } from './codegen';
+import { emptyDoc, walk, type Block, type Doc } from './model';
+import { parseCode } from './parse';
+import { scopeAt, useCatalog } from './scope';
+import { stripTypes } from './strip-types';
+import { allTemplates } from './templates';
+import { validate } from './validate';
+
+useCatalog(playgroundCatalog);
+const examplesDir = join(__dirname, '../../../examples');
+
+/** The document without ids, for comparing structure. */
+function shape(doc: Doc) {
+    return JSON.parse(JSON.stringify(doc.body, (key, value) => key === 'id' ? undefined : value));
+}
+
+describe('templates', () => {
+    for (const template of allTemplates) {
+        describe(template.name, () => {
+            const doc = template.doc();
+            const { code, ranges } = generate(doc, playgroundCatalog);
+
+            it('has no problems', () => {
+                expect(validate(doc, playgroundCatalog).filter(p => p.severity === 'error')).toEqual([]);
+            });
+
+            it('parses back into the same blocks', () => {
+                const parsed = parseCode(code, doc.mode, playgroundCatalog, doc);
+                expect(shape(parsed.doc)).toEqual(shape(doc));
+                expect(parsed.doc.description).toEqual(doc.description);
+                expect(parsed.doc.params.map(p => [p.name, p.shape, p.defaultCode])).toEqual(doc.params.map(p => [p.name, p.shape, p.defaultCode]));
+                // and generating again gives the same code
+                expect(generate(parsed.doc, playgroundCatalog).code).toEqual(code);
+            });
+
+            it('records a range for every block', () => {
+                const ids: string[] = [];
+                walk(doc.body, b => ids.push(b.id));
+                for (const id of ids) {
+                    const r = ranges.find(x => x.id === id);
+                    expect(r, `range for ${id}`).toBeDefined();
+                    expect(r!.end).toBeGreaterThan(r!.start);
+                }
+            });
+
+            if (doc.mode === 'script') {
+                it('strips to valid JavaScript with the same offsets', () => {
+                    const js = stripTypes(code);
+                    expect(js.length).toEqual(code.length);
+                    expect(() => parseCode(js, 'workflow', playgroundCatalog)).not.toThrow();
+                    expect(js).not.toMatch(/interface |: number|: string/);
+                });
+            }
+        });
+    }
+});
+
+describe('the playground examples', () => {
+    for (const file of readdirSync(examplesDir).filter(f => f.endsWith('.js'))) {
+        it(`${file} opens in the designer and comes back the same`, () => {
+            const code = readFileSync(join(examplesDir, file), 'utf8');
+            const parsed = parseCode(code, 'workflow', playgroundCatalog);
+            const custom: string[] = [];
+            walk(parsed.doc.body, b => { if (b.kind === 'code') custom.push(b.code); });
+            expect(custom, 'blocks the designer kept as code').toEqual([]);
+            const again = parseCode(generate(parsed.doc, playgroundCatalog).code, 'workflow', playgroundCatalog);
+            expect(shape(again.doc)).toEqual(shape(parsed.doc));
+        });
+    }
+});
+
+describe('declarations', () => {
+    const doc = (body: Block[]): Doc => ({ ...emptyDoc('workflow'), params: [], body });
+    const gen = (body: Block[]) => generate(doc(body), playgroundCatalog).code;
+
+    it('uses const for a value saved once', () => {
+        expect(gen([{ kind: 'set', id: 'a', name: 'x', value: { t: 'number', v: 1 } }])).toContain('const x = 1;');
+    });
+
+    it('uses let and assignment for a value saved twice', () => {
+        const code = gen([
+            { kind: 'set', id: 'a', name: 'x', value: { t: 'number', v: 1 } },
+            { kind: 'set', id: 'b', name: 'x', value: { t: 'expr', code: 'x + 1' } },
+        ]);
+        expect(code).toContain('let x = 1;');
+        expect(code).toContain('x = x + 1;');
+    });
+
+    it('declares a value set in a branch above the branch when it is used after it', () => {
+        const code = gen([
+            { kind: 'if', id: 'i', condition: { t: 'expr', code: 'true' }, then: [{ kind: 'set', id: 'a', name: 'x', value: { t: 'number', v: 1 } }], else: [{ kind: 'set', id: 'b', name: 'x', value: { t: 'number', v: 2 } }] },
+            { kind: 'return', id: 'r', value: { t: 'ref', path: 'x' } },
+        ]);
+        expect(code).toMatch(/let x;\n\s*if \(true\) \{\n\s*x = 1;/);
+    });
+
+    it('declares an accumulator outside the loop', () => {
+        const code = gen([
+            { kind: 'repeat', id: 'l', counter: 'i', times: { t: 'number', v: 3 }, body: [{ kind: 'set', id: 'a', name: 'total', value: { t: 'expr', code: '(total ?? 0) + i' } }] },
+        ]);
+        expect(code).toMatch(/let total;\n\s*for \(let i = 1;/);
+    });
+
+    it('keeps a value used only inside a loop inside it', () => {
+        const code = gen([
+            { kind: 'repeat', id: 'l', counter: 'i', times: { t: 'number', v: 3 }, body: [{ kind: 'set', id: 'a', name: 'x', value: { t: 'ref', path: 'i' } }, { kind: 'log', id: 'g', level: 'log', message: { t: 'ref', path: 'x' } }] },
+        ]);
+        expect(code).toContain('        const x = i;');
+    });
+
+    it('hoists an event reply read after its timeout branches', () => {
+        const code = gen([
+            { kind: 'event', id: 'e', event: 'go', saveAs: 'reply', timeout: { t: 'text', parts: ['1d'] }, onTimeoutMode: 'branch', received: [], onTimeout: [] },
+            { kind: 'return', id: 'r', value: { t: 'ref', path: 'reply' } },
+        ]);
+        expect(code).toMatch(/let reply;\n\s*try \{\n\s*reply = await waitForEvent\('go', \{ timeout: '1d' \}\);/);
+    });
+});
+
+describe('scope', () => {
+    it('offers inputs, earlier results and loop items', () => {
+        const doc = allTemplates.find(t => t.id === 'newsletter')!.doc();
+        const loop = doc.body[1] as Extract<Block, { kind: 'forEach' }>;
+        const names = scopeAt(doc, loop.body, 1).map(v => v.name);
+        expect(names).toEqual(['campaign', 'sent', 'person', 'greeting']);
+        const person = scopeAt(doc, loop.body, 0).find(v => v.name === 'person')!;
+        expect(person.shape).toEqual({ type: 'object', fields: [{ name: 'name', shape: { type: 'string' } }, { name: 'email', shape: { type: 'string' } }] });
+    });
+});
+
+describe('validation', () => {
+    it('flags missing settings and unknown values in plain words', () => {
+        const doc: Doc = {
+            ...emptyDoc('workflow'), body: [
+                { kind: 'call', id: 'a', fn: 'sendEmail', args: { to: { t: 'ref', path: 'nobody.email' } } },
+                { kind: 'break', id: 'b' },
+            ],
+        };
+        const messages = validate(doc, playgroundCatalog).map(p => p.message);
+        expect(messages).toContain('Fill in Subject.');
+        expect(messages).toContain('“nobody” isn\'t available here. Pick a value from the data picker.');
+        expect(messages).toContain('Stop repeating only works inside a loop.');
+    });
+
+    it('flags workflow-only blocks in scripts', () => {
+        const doc: Doc = { ...emptyDoc('script'), body: [{ kind: 'wait', id: 'w', duration: { t: 'text', parts: ['1d'] } }] };
+        expect(validate(doc, playgroundCatalog)[0].message).toMatch(/only works in workflows/);
+    });
+});
+
+describe('stripTypes', () => {
+    it('blanks types and keeps offsets', () => {
+        const ts = `interface A { x: number }\nasync function main(a: A, b?: string): Promise<number> {\n    const n = (a.x as number)!;\n    let m!: number;\n    return f<string>(n satisfies number);\n}`;
+        const js = stripTypes(ts);
+        expect(js.length).toBe(ts.length);
+        expect(js.replace(/\s+/g, ' ').trim()).toBe('async function main(a , b ) { const n = (a.x ) ; let m ; return f (n ); }');
+    });
+
+    it('handles the awkward cases', () => {
+        const ts = `const f = (a): Promise<\n    number\n> => 1;\nfunction g(this: any, b?) { return b; }\nclass C { [k: string]: any; x = 1; }`;
+        const js = stripTypes(ts);
+        expect(js.length).toBe(ts.length);
+        expect(() => new Function(js)).not.toThrow();
+        expect(js).not.toMatch(/this:|\?\)|\[k/);
+    });
+
+    it('refuses enums', () => {
+        expect(() => stripTypes('enum A { B }')).toThrow(/Enums/);
+    });
+});
+
+describe('a host catalog shaped like an existing scripting API', () => {
+    // Link-style: methods on a context object, one options object each, no await.
+    const catalog: import('./catalog').Catalog = {
+        categories: [{ name: 'Obligation', color: '#3b82f6' }],
+        functions: [
+            { name: 'context.createActivity', label: 'Add a note', category: 'Obligation', icon: 'notebook-pen', description: '', argStyle: 'object', async: false,
+                params: [{ name: 'code', label: 'Code', kind: 'text' }, { name: 'content', label: 'Content', kind: 'longText', required: true }] },
+            { name: 'context.updateObligation', label: 'Change status', category: 'Obligation', icon: 'pencil', description: '', argStyle: 'object', async: false,
+                params: [{ name: 'status', label: 'Status', kind: 'choice', options: ['Open', 'Closed'] }, { name: 'statusNotes', label: 'Notes', kind: 'text' }] },
+        ],
+    };
+
+    it('writes and reads method calls with an options object', () => {
+        useCatalog(catalog);
+        const doc: Doc = {
+            mode: 'workflow', name: 'Collections', params: [{ name: 'context', shape: { type: 'any' } }],
+            body: [
+                { kind: 'if', id: 'i', condition: { t: 'rules', join: 'and', rules: [{ left: { t: 'ref', path: 'context.obligation.daysDelinquent' }, op: 'gt', right: { t: 'number', v: 30 } }] },
+                    then: [
+                        { kind: 'call', id: 'a', fn: 'context.createActivity', args: { code: { t: 'text', parts: ['NOTE'] }, content: { t: 'text', parts: ['Past due by ', { expr: 'context.obligation.daysDelinquent' }, ' days'] } } },
+                        { kind: 'call', id: 'b', fn: 'context.updateObligation', args: { status: { t: 'text', parts: ['Closed'] } } },
+                    ], else: [] },
+            ],
+        };
+        const { code } = generate(doc, catalog);
+        expect(code).toContain("        context.createActivity({\n            code: 'NOTE',\n            content: `Past due by ${context.obligation.daysDelinquent} days`,\n        });");
+        expect(code).toContain("context.updateObligation({ status: 'Closed' });");
+        const parsed = parseCode(code, 'workflow', catalog, doc);
+        expect(shape(parsed.doc)).toEqual(shape(doc));
+        expect(validate(doc, catalog).filter(p => p.severity === 'error')).toEqual([]);
+        useCatalog(playgroundCatalog);
+    });
+});
+
+describe('review regressions', () => {
+    const wf = (body: Block[], params: Doc['params'] = []): Doc => ({ mode: 'workflow', name: 'x', params, body });
+    const gen = (doc: Doc) => generate(doc, playgroundCatalog).code;
+    const roundTrip = (code: string) => gen(parseCode(code, 'workflow', playgroundCatalog).doc);
+    const runs = (code: string) => expect(() => new Function(code.replace(/^async function main/m, 'return async function main') + '')).not.toThrow();
+
+    it('declares with let when custom code changes the value', () => {
+        const code = roundTrip('async function main(input) {\n    let count = 0;\n    for (const i of input.items) {\n        count++;\n    }\n    return count;\n}\n');
+        expect(code).toContain('let count = 0;');
+    });
+
+    it('declares names that custom code declares only once', () => {
+        const code = gen(wf([{ kind: 'code', id: 'c', code: 'let total = 1;' }, { kind: 'set', id: 's', name: 'total', value: { t: 'expr', code: 'total + 1' } }]));
+        expect(code.match(/let total/g)).toHaveLength(1);
+        runs(code);
+    });
+
+    it('mixes new and earlier names in a parallel block', () => {
+        const call = (id: string, saveAs: string): Block => ({ kind: 'call', id, fn: 'askLLM', args: { prompt: { t: 'text', parts: ['x'] } }, saveAs });
+        const code = gen(wf([
+            { kind: 'set', id: 's', name: 'a', value: { t: 'number', v: 1 } },
+            { kind: 'parallel', id: 'p', branches: [{ id: 'p1', body: [call('c1', 'a')] }, { id: 'p2', body: [call('c2', 'b')] }] },
+            { kind: 'return', id: 'r', value: { t: 'expr', code: 'a + b' } },
+        ]));
+        expect(code).toMatch(/let a = 1;\n\s+let b;\n\s+\[a, b\] = await Promise\.all/);
+    });
+
+    it('keeps a value carried between rounds outside the loop, even when the read is in an if', () => {
+        const code = gen(wf([{
+            kind: 'forEach', id: 'f', item: 'item', list: { t: 'ref', path: 'items' }, body: [{
+                kind: 'if', id: 'i', condition: { t: 'expr', code: 'item.ok' }, then: [
+                    { kind: 'log', id: 'l', level: 'log', message: { t: 'ref', path: 'last' } },
+                    { kind: 'set', id: 's', name: 'last', value: { t: 'ref', path: 'item' } },
+                ], else: [],
+            }],
+        }], [{ name: 'items', shape: { type: 'any' } }]));
+        expect(code).toMatch(/let last;\n\s+for \(const item of items\)/);
+    });
+
+    it('keeps custom code indented the same through round trips, and strings exactly as written', () => {
+        const src = 'async function main() {\n    foo({\n        a: 1,\n    });\n    bar(`one\ntwo`);\n}\n';
+        const once = roundTrip(src);
+        expect(roundTrip(once)).toBe(once);
+        expect(once).toContain('    foo({\n        a: 1,\n    });');
+        expect(once).toContain('`one\ntwo`');
+    });
+
+    it('reads back an event whose reply is used after it', () => {
+        const doc = wf([
+            { kind: 'event', id: 'e', event: 'go', saveAs: 'reply', timeout: { t: 'text', parts: ['1d'] }, onTimeoutMode: 'branch', received: [], onTimeout: [{ kind: 'log', id: 'l', level: 'log', message: { t: 'text', parts: ['late'] } }] },
+            { kind: 'return', id: 'r', value: { t: 'ref', path: 'reply' } },
+        ]);
+        const parsed = parseCode(gen(doc), 'workflow', playgroundCatalog);
+        expect(parsed.doc.body.map(b => b.kind)).toEqual(['event', 'return']);
+    });
+
+    it('keeps operator precedence in conditions', () => {
+        for (const src of ["(input.a.trim() + input.b.trim()).includes('x')", '(f(a) || g(b)) === 1', '(a || b) && c']) {
+            const code = roundTrip(`async function main(input, a, b, c) {\n    if (${src}) {\n        return 1;\n    }\n}\n`);
+            expect(code).toContain(`if (${src}) {`);
+        }
+    });
+
+    it('keeps a comment at the end of a line with its own statement', () => {
+        const parsed = parseCode('async function main() {\n    console.log(1); // first\n    console.log(2);\n}\n', 'workflow', playgroundCatalog);
+        expect(parsed.doc.body[1].note).toBeUndefined();
+    });
+
+    it('flags a wait with a time limit nested in another wait that would swallow its timeout', () => {
+        const doc = wf([{
+            kind: 'event', id: 'outer', event: 'a', timeout: { t: 'text', parts: ['1d'] }, onTimeoutMode: 'branch', onTimeout: [],
+            received: [{ kind: 'event', id: 'inner', event: 'b', timeout: { t: 'text', parts: ['1d'] }, onTimeoutMode: 'fail' }],
+        }]);
+        expect(validate(doc, playgroundCatalog).find(p => p.blockId === 'inner')?.severity).toBe('error');
+    });
+});

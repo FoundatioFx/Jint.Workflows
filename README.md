@@ -9,7 +9,7 @@
 
 **Durable workflows and AI agents for .NET.** Write the process as plain async JavaScript. Wait days for a person to approve, retry a flaky API, call an LLM once and never pay for it twice. It's a library on top of [Jint](https://github.com/sebastienros/jint), not a platform: your app keeps the state as JSON and resumes it when it's time.
 
-**[▶ Try it in the playground](https://workflow.foundatio.dev/playground/)** · **[Examples](https://workflow.foundatio.dev/examples/)** · **[Docs](https://workflow.foundatio.dev/)**
+**[▶ Try it in the playground](https://workflow.foundatio.dev/playground/)** · **[Visual designer](https://workflow.foundatio.dev/playground/designer/)** · **[Examples](https://workflow.foundatio.dev/examples/)** · **[Docs](https://workflow.foundatio.dev/)**
 
 ## 🤖 An AI workflow in a few lines
 
@@ -72,6 +72,7 @@ Nothing runs while the workflow waits: it's a small JSON document in your databa
 - 🛠️ **Safe script changes**: an edit that doesn't fit an in-flight run fails fast, and `ReplayWorkflow` checks saved states against a new script in CI.
 - ♾️ **Continue As New**: restart with a fresh journal so long-running loops don't grow forever.
 - ⚡ **Async API**: `RunWorkflowAsync` and friends wait on I/O without blocking threads.
+- 🧩 **A visual designer, if you want one**: build workflows and TypeScript scripts as a diagram that writes plain code, and watch a run move through it live. See [Visual Designer](https://workflow.foundatio.dev/guide/visual-designer).
 
 **For scripts you don't trust**
 

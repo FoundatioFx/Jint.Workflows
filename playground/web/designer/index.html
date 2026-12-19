@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="description" content="Build durable workflows and TypeScript scripts visually, then watch them run step by step. Jint.Workflows in your browser." />
+    <link rel="icon" type="image/svg+xml" href="../favicon.svg" />
+    <title>Script Designer · Jint.Workflows</title>
+    <script>
+        // Match the docs site's light/dark setting before anything paints.
+        (() => {
+            const pref = localStorage.getItem('vitepress-theme-appearance') ?? 'auto';
+            const dark = pref === 'dark' || (pref === 'auto' && matchMedia('(prefers-color-scheme: dark)').matches);
+            document.documentElement.classList.toggle('dark', dark);
+        })();
+    </script>
+</head>
+<body>
+    <div id="app"><div class="boot">Loading the designer…</div></div>
+    <script type="module" src="../src/designer-page.ts"></script>
+</body>
+</html>

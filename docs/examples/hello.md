@@ -6,7 +6,7 @@ description: A step, a timer and an event. The smallest workflow that suspends, 
 
 A step, a one-hour timer and an event: the smallest workflow that suspends, saves its state and replays.
 
-[Open in the playground](/playground/#example=hello){target="_self"}
+[Open in the playground](/playground/#example=hello){target="_self"} · [Open in the designer](/playground/designer/#example=hello){target="_self"}
 
 ## The script
 

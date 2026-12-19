@@ -6,7 +6,7 @@ description: A job that runs every day, forever, using continueAsNew so each day
 
 A job that runs every day, forever. Each day ends with `continueAsNew`, which starts a fresh run with an empty journal, so the state never grows.
 
-[Open in the playground](/playground/#example=daily-digest){target="_self"}
+[Open in the playground](/playground/#example=daily-digest){target="_self"} · [Open in the designer](/playground/designer/#example=daily-digest){target="_self"}
 
 ## The script
 

@@ -11,15 +11,21 @@ namespace Jint.Workflows.Playground;
 /// </summary>
 internal static class SimulatedSteps
 {
-    public static void Register(WorkflowEngine workflow, PlaygroundClock clock, List<PlaygroundLog> logs)
+    /// <summary>Registers the steps and returns their names.</summary>
+    public static List<string> Register(WorkflowEngine workflow, PlaygroundClock clock, List<PlaygroundLog> logs, double delayScale = 1)
     {
-        void Step(string name, int delayMs, Func<object?[], object?> body) =>
+        var names = new List<string>();
+        Task Delay(int ms, CancellationToken ct) => delayScale <= 0 ? Task.CompletedTask : Task.Delay((int)(ms * delayScale), ct);
+        void Step(string name, int delayMs, Func<object?[], object?> body)
+        {
+            names.Add(name);
             workflow.RegisterStepFunction(name, async (args, ct) =>
             {
                 logs.Add(new PlaygroundLog { Kind = "step", Text = $"{name}({Describe(args)})", AtMs = clock.NowMs });
-                await Task.Delay(delayMs, ct);
+                await Delay(delayMs, ct);
                 return body(args);
             });
+        }
 
         Step("askLLM", 250, args => AskLlm(Text(args, 0), Text(args, 1)));
         Step("classify", 120, args => Classify(Text(args, 0), args.Length > 1 ? args[1] as object[] : null));
@@ -33,15 +39,17 @@ internal static class SimulatedSteps
         Step("refundOrder", 80, args => Obj(("refundId", "rf_" + Hash(Text(args, 0))), ("amountCents", Number(args, 1))));
 
         // Fails twice with a durable retry, then succeeds: the run suspends between attempts.
+        names.Add("chargeCard");
         workflow.RegisterStepFunction("chargeCard", async (args, ct) =>
         {
             var attempt = StepContext.Current?.Attempt ?? 1;
             logs.Add(new PlaygroundLog { Kind = "step", Text = $"chargeCard({Describe(args)}) attempt {attempt}", AtMs = clock.NowMs });
-            await Task.Delay(80, ct);
+            await Delay(80, ct);
             if (attempt < 3)
                 throw new RetryableStepException("Payment gateway busy (503)", TimeSpan.FromMinutes(attempt * 5));
             return Obj(("chargeId", "ch_" + Hash(StepContext.Current?.StepId ?? Text(args, 0))), ("attempt", attempt));
         });
+        return names;
     }
 
     private static string AskLlm(string prompt, string system)

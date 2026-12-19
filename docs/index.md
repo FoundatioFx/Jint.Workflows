@@ -19,6 +19,10 @@ hero:
       link: /playground/
       target: _self
     - theme: alt
+      text: Open the designer
+      link: /playground/designer/
+      target: _self
+    - theme: alt
       text: View on GitHub
       link: https://github.com/FoundatioFx/Jint.Workflows
 
@@ -39,6 +43,10 @@ features:
     title: Safe script changes
     details: "Replay is deterministic: <code>Date.now()</code>, <code>new Date()</code> and <code>Math.random()</code> return the same values every time. An edit that doesn't fit an in-flight run fails fast, and <code>ReplayWorkflow</code> checks saved states in CI."
     link: /guide/versioning
+  - icon: 🧩
+    title: A visual designer, if you want one
+    details: "Build workflows and TypeScript scripts as a diagram that writes plain code, and watch a run move through it live: the path it took, the step it's on, what it's waiting for."
+    link: /guide/visual-designer
   - icon: 📦
     title: Embedded, not a platform
     details: A NuGet package on top of Jint. No server, queue or worker fleet. You choose where state lives, how timers fire and how events arrive.

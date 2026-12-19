@@ -6,7 +6,7 @@ description: Common agent patterns as plain async code. Routing, parallel steps,
 
 A support agent built from the common agent patterns: routing, parallel steps, an evaluate-and-revise loop, and a person approving anything that costs money.
 
-[Open in the playground](/playground/#example=agent){target="_self"}
+[Open in the playground](/playground/#example=agent){target="_self"} · [Open in the designer](/playground/designer/#example=agent){target="_self"}
 
 ## The script
 

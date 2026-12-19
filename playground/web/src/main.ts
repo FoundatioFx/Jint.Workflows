@@ -447,6 +447,12 @@ $('share').onclick = async () => {
     history.replaceState(null, '', `#code=${code}`);
     copy(url, 'Link copied');
 };
+$('open-designer').onclick = async () => {
+    if (!current) return;
+    // The designer reads the code back into blocks; anything it has no block for stays as code.
+    const src = await encodeShare({ c: scriptModel.getValue(), a: $<HTMLTextAreaElement>('input').value, n: current.name });
+    location.href = `${import.meta.env.BASE_URL}designer/#src=${src}`;
+};
 function copy(text: string, message: string) {
     navigator.clipboard.writeText(text).then(() => toast(message, true), () => toast('Copying was blocked by the browser.'));
 }

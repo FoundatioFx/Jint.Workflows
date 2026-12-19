@@ -12,5 +12,5 @@
     "resolveJsonModule": true
   },
   "include": ["src"],
-  "exclude": ["src/workflow.d.ts"]
+  "exclude": ["src/workflow.d.ts", "src/**/*.test.ts"]
 }
