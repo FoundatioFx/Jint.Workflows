@@ -13,6 +13,14 @@ internal static class Program
     }
 }
 
+/// <summary>Functions the worker supplies with <c>setModuleImports("playground", ...)</c>.</summary>
+internal static partial class PageInterop
+{
+    /// <summary>Posts trace events to the page while an activation runs.</summary>
+    [JSImport("trace", "playground")]
+    internal static partial void Trace(string json);
+}
+
 /// <summary>The functions playground/web/public/worker.js calls.</summary>
 public static partial class PlaygroundExports
 {

@@ -10,7 +10,11 @@ namespace Jint.Workflows.Playground;
 /// <summary>What the page asks for: one activation of a workflow.</summary>
 public sealed class PlaygroundRequest
 {
-    /// <summary><c>start</c>, <c>resume</c> (timers, retries and continued runs), <c>event</c> or <c>timeout</c>.</summary>
+    /// <summary>
+    /// <c>start</c>, <c>resume</c> (timers, retries and continued runs), <c>event</c>, <c>timeout</c>, or
+    /// <c>replay</c>: check the saved state against the script without running anything (ReplayWorkflowAsync).
+    /// With <see cref="Trace"/>, a replay shows the path a saved run took and where it's waiting.
+    /// </summary>
     public string Action { get; set; } = "start";
     public string Script { get; set; } = "";
     public string EntryPoint { get; set; } = "main";
@@ -21,6 +25,10 @@ public sealed class PlaygroundRequest
     public long NowMs { get; set; }
     public string? EventName { get; set; }
     public string? PayloadJson { get; set; }
+    /// <summary>Report the path the script takes (see <see cref="ExecutionTracer"/>).</summary>
+    public bool Trace { get; set; }
+    /// <summary>Multiplies the simulated steps' delays: 0 is instant, 4 is slow enough to watch.</summary>
+    public double StepDelayScale { get; set; } = 1;
 }
 
 public sealed class PlaygroundResponse
@@ -37,6 +45,7 @@ public sealed class PlaygroundResponse
     public List<PlaygroundLog> Logs { get; set; } = [];
     public long NowMs { get; set; }
     public double ElapsedMs { get; set; }
+    public PlaygroundTrace? Trace { get; set; }
 }
 
 public sealed class PlaygroundError
@@ -103,11 +112,39 @@ internal static class PlaygroundRunner
         var logs = new List<PlaygroundLog>();
         var response = new PlaygroundResponse();
 
+        var tracer = request.Trace ? new ExecutionTracer(request.Script) : null;
         try
         {
-            var workflow = CreateWorkflow(clock, logs);
-            var result = await RunAsync(workflow, request);
-            Describe(result, response);
+            var workflow = CreateWorkflow(clock, logs, tracer, request.StepDelayScale);
+            if (request.Action == "replay")
+            {
+                var state = WorkflowState.Deserialize(request.StateJson ?? throw new InvalidOperationException("There is no saved state to replay."));
+                var replay = await workflow.ReplayWorkflowAsync(request.Script, state);
+                response.Status = replay.IsCompatible ? "Replayed" : "Faulted";
+                if (replay.Exception is { } ex) response.Error = DescribeError(ex);
+                response.StateJson = request.StateJson;
+                response.StateBytes = System.Text.Encoding.UTF8.GetByteCount(request.StateJson);
+                // What the saved run is waiting on, so the page can carry on from here.
+                for (var i = 0; i < state.Journal.Count; i++)
+                {
+                    var e = state.Journal[i];
+                    if (!e.IsPending) continue;
+                    response.Suspensions.Add(new PlaygroundSuspension
+                    {
+                        Id = i,
+                        Kind = e.Type == "retry" ? "retry" : e.EventNames is not null ? "event" : e.Name == "sleep" ? "sleep" : "suspend",
+                        Name = e.Name,
+                        EventNames = e.EventNames?.ToList(),
+                        ResumeAtMs = e.ResumeAt?.ToUnixTimeMilliseconds(),
+                        Attempt = e.Attempt,
+                    });
+                }
+            }
+            else
+            {
+                var result = await RunAsync(workflow, request);
+                Describe(result, response);
+            }
         }
         catch (Exception ex)
         {
@@ -117,6 +154,11 @@ internal static class PlaygroundRunner
             if (request.StateJson is not null) response.StateJson = request.StateJson;
         }
 
+        if (tracer is not null)
+        {
+            tracer.Flush();
+            response.Trace = tracer.Result();
+        }
         response.Logs = logs;
         response.NowMs = clock.NowMs;
         response.ElapsedMs = Math.Round(stopwatch.Elapsed.TotalMilliseconds, 1);
@@ -141,21 +183,32 @@ internal static class PlaygroundRunner
         };
     }
 
-    private static WorkflowEngine CreateWorkflow(PlaygroundClock clock, List<PlaygroundLog> logs)
+    private static WorkflowEngine CreateWorkflow(PlaygroundClock clock, List<PlaygroundLog> logs, ExecutionTracer? tracer, double stepDelayScale)
     {
+        var stepNames = new List<string>();
         var workflow = new WorkflowEngine(
-            configure: options => options
-                .LimitRecursion(256)
-                .MaxStatements(5_000_000)
-                .TimeoutInterval(TimeSpan.FromSeconds(5))
-                .LimitMemory(200_000_000),
-            setup: engine => InstallConsole(engine, clock, logs),
+            configure: options =>
+            {
+                options
+                    .LimitRecursion(256)
+                    .MaxStatements(5_000_000)
+                    .TimeoutInterval(TimeSpan.FromSeconds(5))
+                    .LimitMemory(200_000_000);
+                if (tracer is not null) ExecutionTracer.Configure(options);
+            },
+            setup: engine =>
+            {
+                InstallConsole(engine, clock, logs);
+                tracer?.Attach(engine);
+            },
+            postSetup: tracer is null ? null : engine => tracer.WrapFunctions(engine, ["sleep", "waitForEvent", "continueAsNew", .. stepNames]),
             timeProvider: clock);
+        if (tracer is not null) tracer.Workflow = workflow;
 
         workflow.RegisterSuspendFunction("sleep", args => DurationParser.Parse(args.Length > 0 ? args[0] : null, clock));
         workflow.EnableExternalEvents();
         workflow.UseLimits(new WorkflowLimits { MaxJournalEntries = 2_000, MaxStateBytes = 1_000_000, MaxResultBytes = 100_000 });
-        SimulatedSteps.Register(workflow, clock, logs);
+        stepNames.AddRange(SimulatedSteps.Register(workflow, clock, logs, Math.Clamp(stepDelayScale, 0, 10)));
         return workflow;
     }
 

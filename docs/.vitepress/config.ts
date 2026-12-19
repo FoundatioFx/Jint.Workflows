@@ -51,6 +51,7 @@ export default defineConfig({
       { text: 'Examples', link: '/examples/', activeMatch: '^/examples/' },
       // A static page outside VitePress: target makes it a full page load.
       { text: 'Playground', link: '/playground/', target: '_self' },
+      { text: 'Designer', link: '/playground/designer/', target: '_self' },
       { text: 'GitHub', link: 'https://github.com/FoundatioFx/Jint.Workflows' }
     ],
     sidebar: {
@@ -59,7 +60,8 @@ export default defineConfig({
           text: 'Introduction',
           items: [
             { text: 'Getting Started', link: '/guide/getting-started' },
-            { text: 'How It Works', link: '/guide/how-it-works' }
+            { text: 'How It Works', link: '/guide/how-it-works' },
+            { text: 'Visual Designer', link: '/guide/visual-designer' }
           ]
         },
         {

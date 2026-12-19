@@ -4,7 +4,7 @@ description: Six runnable workflows (AI approval, agent patterns, drip emails, d
 
 # Examples
 
-Each example is a workflow script you can run in the [playground](/playground/){target="_self"}, plus the C# a real app needs around it. In the playground, the steps are simulated (`askLLM` returns canned text, `chargeCard` fails twice on purpose) and you skip ahead through timers instead of waiting.
+Each example is a workflow script you can run in the [playground](/playground/){target="_self"} or open as a diagram in the [designer](/playground/designer/){target="_self"}, plus the C# a real app needs around it. In the playground, the steps are simulated (`askLLM` returns canned text, `chargeCard` fails twice on purpose) and you skip ahead through timers instead of waiting.
 
 | Example | What it shows |
 |---|---|
