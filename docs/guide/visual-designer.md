@@ -1,10 +1,10 @@
 ---
-description: Build workflows and TypeScript scripts as a diagram, see the code it writes, and watch a run step through it live. How the designer maps blocks to code, and how a host shows the path a run took.
+description: Build workflows and scripts, in JavaScript or TypeScript, as a diagram, see the code it writes, and watch a run step through it live. How the designer maps blocks to code, and how a host shows the path a run took.
 ---
 
 # Visual Designer
 
-The designer builds the same scripts you'd write by hand, as a diagram: steps from top to bottom, with branches side by side and loops in a frame. Every diagram is plain JavaScript (for workflows) or TypeScript (for scripts), and the code it writes reads like code a person wrote. Hand-written code opens as a diagram too.
+The designer builds the same scripts you'd write by hand, as a diagram: steps from top to bottom, with branches side by side and loops in a frame. Every diagram is plain JavaScript or TypeScript, whichever you pick, and the code it writes reads like code a person wrote. Hand-written code opens as a diagram too.
 
 **[▶ Open the designer](/playground/designer/){target="_self"}** · start from a template, or open any [playground example](/examples/) from its code.
 
@@ -24,12 +24,19 @@ It's aimed at the people who know the process but don't write code: support lead
 
 | | Workflow | Script |
 | --- | --- | --- |
-| Language | JavaScript | TypeScript |
 | Runs | Over minutes or weeks: it waits, is saved, and resumes | Start to finish in one go |
 | Extra blocks | *Wait*, *Wait for an event*, *Start over fresh* | |
 | Good for | Approvals, drip campaigns, AI agents, retries | Prices, scores, routing rules, data checks |
 
-A script's inputs become TypeScript interfaces, so the code view type-checks it. To run it, the designer strips the types the way Node's type stripping does: they're blanked out with spaces, so every line and column stays where it was.
+Either one can be written in JavaScript or TypeScript. Pick the language in the gallery (it applies to the templates too), or switch at any time from the badge next to the name, which also switches between workflow and script. The diagram stays the same and the code is written again; undo switches it back. Turning a workflow into a script keeps every step and flags the ones only a workflow can do.
+
+| | JavaScript | TypeScript |
+| --- | --- | --- |
+| Inputs and event data | JSDoc comments: `@param {…} input` and `/** @type {…} */` | Interfaces and `waitForEvent<{ approved: boolean }>(…)` |
+| In the code view | Checked as JavaScript with JSDoc types | Checked as TypeScript |
+| To run it | As is | Types removed first |
+
+Either way, the code view type-checks the inputs and what each step gives back. To run TypeScript, the designer strips the types the way Node's type stripping does: they're blanked out with spaces, so every line and column stays where it was, and the run view lands on the right blocks. On a .NET host, [Jint.TypeScript](https://github.com/FoundatioFx/Jint.TypeScript) erases types in C# the same way, keeping the original positions. Pasted code is read in the language you picked, or as TypeScript when it only parses that way. The [playground](/playground/) runs JavaScript, so **Playground** opens a TypeScript design there as JavaScript.
 
 ## The code is the diagram
 

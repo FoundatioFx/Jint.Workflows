@@ -3,7 +3,7 @@
 import { parse } from '@babel/parser';
 import { isIdentifier, RESERVED, type Catalog } from './catalog';
 import { codeNames } from './codegen';
-import { childLists, parseDuration, type Block, type Condition, type Doc, type Value } from './model';
+import { childLists, languageOf, parseDuration, type Block, type Condition, type Doc, type Value } from './model';
 import { lookupPath, scopeAt, type Variable } from './scope';
 
 export interface Problem {
@@ -49,7 +49,7 @@ export function validate(doc: Doc, catalog: Catalog): Problem[] {
             case 'text': for (const p of v.parts) if (typeof p !== 'string') check(p.expr); break;
             case 'expr':
                 check(v.code);
-                try { parse(`(${v.code})`, { plugins: doc.mode === 'script' ? ['typescript'] : [], allowAwaitOutsideFunction: true }); }
+                try { parse(`(${v.code})`, { plugins: languageOf(doc) === 'typescript' ? ['typescript'] : [], allowAwaitOutsideFunction: true }); }
                 catch (e) { problems.push({ blockId: b.id, severity: 'error', field, message: `The formula has a mistake: ${(e as Error).message.replace(/\s*\(\d+:\d+\)$/, '')}` }); }
                 break;
             case 'list': v.items.forEach(i => checkValue(b, i, scope, field)); break;
@@ -155,7 +155,7 @@ export function validate(doc: Doc, catalog: Catalog): Problem[] {
                     if (b.args.length !== doc.params.length) problems.push({ blockId: b.id, severity: 'warning', message: `The workflow takes ${doc.params.length} input${doc.params.length === 1 ? '' : 's'}; this passes ${b.args.length}.` });
                     break;
                 case 'code':
-                    try { parse(`async function f() {\n${b.code}\n}`, { plugins: doc.mode === 'script' ? ['typescript'] : [], sourceType: 'module' }); }
+                    try { parse(`async function f() {\n${b.code}\n}`, { plugins: languageOf(doc) === 'typescript' ? ['typescript'] : [], sourceType: 'module' }); }
                     catch (e) { problems.push({ blockId: b.id, severity: 'error', message: `This code has a mistake: ${(e as Error).message.replace(/\s*\(\d+:\d+\)$/, '')}` }); }
                     break;
             }

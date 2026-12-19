@@ -6,7 +6,7 @@ import type * as t from '@babel/types';
 import type { Catalog, CatalogFunction } from './catalog';
 import type { BlockRange } from './codegen';
 import {
-    newId, type Block, type Condition, type Doc, type EventBlock, type Field, type Mode, type Param, type Rule, type Shape, type TextPart, type Value,
+    languageOf, newId, type Block, type Condition, type Doc, type EventBlock, type Field, type Language, type Mode, type Param, type Rule, type Shape, type TextPart, type Value,
 } from './model';
 
 export interface ParseResult {
@@ -21,12 +21,16 @@ export class ParseError extends Error {
     constructor(message: string, line?: number, column?: number) { super(message); this.line = line; this.column = column; }
 }
 
-export function parseCode(code: string, mode: Mode, catalog: Catalog, previous?: Doc): ParseResult {
+/** What to read the code as. A bare mode reads scripts as TypeScript and workflows as JavaScript. */
+export type CodeKind = Mode | { mode: Mode; language: Language };
+
+export function parseCode(code: string, kind: CodeKind, catalog: Catalog, previous?: Doc): ParseResult {
+    const { mode, language } = typeof kind === 'string' ? { mode: kind, language: languageOf({ mode: kind }) } : kind;
     let file: t.File;
     try {
         file = babelParse(code, {
             sourceType: 'unambiguous',
-            plugins: mode === 'script' ? ['typescript'] : [],
+            plugins: language === 'typescript' ? ['typescript'] : [],
             attachComment: true,
             errorRecovery: false,
         });
@@ -34,7 +38,7 @@ export function parseCode(code: string, mode: Mode, catalog: Catalog, previous?:
         const err = e as Error & { loc?: { line: number; column: number } };
         throw new ParseError(err.message.replace(/\s*\(\d+:\d+\)$/, ''), err.loc?.line, err.loc?.column);
     }
-    return new Reader(code, mode, catalog, previous).read(file);
+    return new Reader(code, mode, language, catalog, previous).read(file);
 }
 
 const ANY: Shape = { type: 'any' };
@@ -46,11 +50,13 @@ class Reader {
 
     private code: string;
     private mode: Mode;
+    private language: Language;
     private previous?: Doc;
 
-    constructor(code: string, mode: Mode, catalog: Catalog, previous?: Doc) {
+    constructor(code: string, mode: Mode, language: Language, catalog: Catalog, previous?: Doc) {
         this.code = code;
         this.mode = mode;
+        this.language = language;
         this.previous = previous;
         this.fns = new Map(catalog.functions.map(f => [f.name, f]));
     }
@@ -97,6 +103,7 @@ class Reader {
         const previousSamples = this.previous?.samples;
         const doc: Doc = {
             mode: this.mode,
+            language: this.language,
             name: this.previous?.name ?? 'Imported script',
             description,
             params,

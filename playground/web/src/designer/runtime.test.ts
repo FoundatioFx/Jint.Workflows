@@ -6,7 +6,7 @@ import { pathToFileURL } from 'node:url';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { playgroundCatalog } from './catalog';
 import { generate } from './codegen';
-import type { Block, Doc } from './model';
+import { languageOf, walk, type Block, type Doc, type Language } from './model';
 import { useCatalog } from './scope';
 import { stripTypes } from './strip-types';
 import { allTemplates } from './templates';
@@ -36,7 +36,7 @@ beforeAll(async () => {
 /** Runs a document to the end the way the designer does, answering events with its samples. */
 async function runToEnd(doc: Doc, events: Record<string, string> = {}) {
     const { code, ranges, mainStart } = generate(doc, playgroundCatalog);
-    const script = doc.mode === 'script' ? stripTypes(code) : code;
+    const script = languageOf(doc) === 'typescript' ? stripTypes(code) : code;
     let now = Date.UTC(2026, 0, 5, 9);
     let { response: r, events: live } = await activate({ action: 'start', script, argsJson: JSON.stringify(doc.params.map(p => p.sample ?? null)), nowMs: now });
     const views = [];
@@ -66,11 +66,22 @@ const template = (id: string) => allTemplates.find(t => t.id === id)!.doc();
 
 describe.skipIf(!available)('templates on the runtime', () => {
     for (const t of allTemplates) {
-        it(`${t.name} runs to the end`, async () => {
-            const doc = t.doc();
-            const { last } = await runToEnd(doc);
-            expect(last.error?.message).toBeUndefined();
-            expect(['Completed', 'ContinuedAsNew']).toContain(last.status);
+        it(`${t.name} runs to the end, the same in JavaScript and TypeScript`, async () => {
+            const results: Record<Language, { status: string; value?: string; path: string[] }> = {} as never;
+            for (const language of ['javascript', 'typescript'] as const) {
+                const doc = { ...t.doc(), language };
+                const { last, views } = await runToEnd(doc);
+                expect(last.error?.message, language).toBeUndefined();
+                expect(['Completed', 'ContinuedAsNew']).toContain(last.status);
+                // Block ids are made fresh per doc(): compare the path by position instead.
+                const order: string[] = [];
+                const index = new Map<string, number>();
+                walk(doc.body, b => index.set(b.id, index.size));
+                for (const v of views) for (const [id, b] of v.view.blocks) order.push(`${index.get(id)}×${b.visits}`);
+                // Simulated ids are random on every run.
+                results[language] = { status: last.status, value: last.valueJson?.replace(/"ch_[0-9a-f]+"/g, '"ch_…"'), path: order };
+            }
+            expect(results.typescript).toEqual(results.javascript);
         });
     }
 

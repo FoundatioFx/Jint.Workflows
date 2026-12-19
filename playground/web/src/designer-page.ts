@@ -10,14 +10,14 @@ import workflowTypes from './workflow.d.ts?raw';
 import './designer/designer.css';
 import { playgroundCatalog } from './designer/catalog';
 import { generate, type BlockRange } from './designer/codegen';
-import { describeDuration, emptyDoc, findBlock, walk, type Block, type Doc, type Mode } from './designer/model';
+import { describeDuration, emptyDoc, findBlock, languageOf, walk, type Block, type Doc, type Language, type Mode } from './designer/model';
 import { parseCode, ParseError } from './designer/parse';
 import { RunSession, type CompiledScript } from './designer/run-session';
 import { StripError, stripTypes } from './designer/strip-types';
 import { allTemplates, scriptTemplates, workflowTemplates, type Template } from './designer/templates';
 import { blockAt, mapTrace, type TraceCall } from './designer/trace';
 import { itemFor, summarize, textOf } from './designer/ui/blocks';
-import { debounce, h, plural } from './designer/ui/dom';
+import { debounce, h, plural, popover } from './designer/ui/dom';
 import { sampleEditor } from './designer/ui/fields';
 import { ScriptDesigner } from './designer/ui/designer';
 import { icon } from './designer/ui/icons';
@@ -80,7 +80,7 @@ function compile(d: Doc) {
 
 const app = document.getElementById('app')!;
 const titleInput = h('input', { class: 'doc-title', 'aria-label': 'Name', value: doc.name, spellcheck: false });
-const modeBadge = h('span', { class: 'mode-badge' });
+const modeBadge = h('button', { class: 'mode-badge', title: 'Workflow or script, JavaScript or TypeScript', 'aria-haspopup': 'dialog', onclick: () => openKindMenu() });
 const undoButton = h('button', { class: 'icon-text', title: 'Undo (Ctrl+Z)', 'aria-label': 'Undo', onclick: () => designer.undo() }, icon('undo-2'));
 const redoButton = h('button', { class: 'icon-text', title: 'Redo (Ctrl+Shift+Z)', 'aria-label': 'Redo', onclick: () => designer.redo() }, icon('redo-2'));
 const codeButton = h('button', { class: 'toggle', 'aria-pressed': 'false', title: 'Show the code this builds', onclick: () => toggleCode() }, icon('braces'), 'Code');
@@ -100,7 +100,7 @@ const header = h('header', { class: 'app-header' },
         codeButton,
         h('button', { onclick: () => void share(), title: 'Copy a link to this design' }, icon('share-2'), 'Share'),
         h('button', { class: 'icon-text', title: 'Light or dark', 'aria-label': 'Switch light or dark', onclick: () => setTheme(!isDark()) }, icon('sun-moon')),
-        h('a', { class: 'button-link', href: '../', title: 'Open this workflow\'s code in the playground', onclick: (e: Event) => { if (doc.mode === 'workflow') { e.preventDefault(); void openInPlayground(); } } }, 'Playground'),
+        h('a', { class: 'button-link', href: '../', title: 'Open this code in the playground', onclick: (e: Event) => { e.preventDefault(); void openInPlayground(); } }, 'Playground'),
         problemsButton, stopButton, runButton));
 
 const codeHost = h('div', { class: 'code-editor' });
@@ -131,10 +131,12 @@ titleInput.addEventListener('input', () => { doc.name = titleInput.value; save()
 
 // ---- Code view ----
 
-const models = {
-    workflow: monaco.editor.createModel('', 'javascript', monaco.Uri.parse('file:///designer/workflow.js')),
-    script: monaco.editor.createModel('', 'typescript', monaco.Uri.parse('file:///designer/script.ts')),
+const models: Record<Language, monaco.editor.ITextModel> = {
+    javascript: monaco.editor.createModel('', 'javascript', monaco.Uri.parse('file:///designer/main.js')),
+    typescript: monaco.editor.createModel('', 'typescript', monaco.Uri.parse('file:///designer/main.ts')),
 };
+/** The code view's model for the document's language. */
+const codeModel = () => models[languageOf(doc)];
 let editor: monaco.editor.IStandaloneCodeEditor | undefined;
 let settingCode = false;
 let decorations: monaco.editor.IEditorDecorationsCollection | undefined;
@@ -146,7 +148,7 @@ let codeError: string | undefined;
 function ensureEditor() {
     if (editor) return editor;
     editor = monaco.editor.create(codeHost, {
-        model: models[doc.mode], theme: isDark() ? 'designer-dark' : 'designer-light', automaticLayout: true, minimap: { enabled: false },
+        model: codeModel(), theme: isDark() ? 'designer-dark' : 'designer-light', automaticLayout: true, minimap: { enabled: false },
         fontFamily: "'Cascadia Code', 'SFMono-Regular', Consolas, 'Liberation Mono', monospace", fontSize: 13, lineHeight: 21,
         scrollBeyondLastLine: false, tabSize: 4, renderLineHighlight: 'line', fixedOverflowWidgets: true, padding: { top: 8 },
         glyphMargin: true, ariaLabel: 'Code',
@@ -165,12 +167,12 @@ function ensureEditor() {
 }
 
 function showCode() {
-    const model = models[doc.mode];
-    if (model.getValue() !== current.code) {
-        settingCode = true;
-        model.setValue(current.code);
-        settingCode = false;
-    }
+    const model = codeModel();
+    settingCode = true;
+    // Both files are global scripts to the type checker: the other one would clash with this `main`.
+    for (const other of Object.values(models)) if (other !== model && other.getValue()) other.setValue('');
+    if (model.getValue() !== current.code) model.setValue(current.code);
+    settingCode = false;
     if (editor && editor.getModel() !== model) editor.setModel(model);
     highlightCode(designer.selected);
 }
@@ -184,17 +186,17 @@ function toggleCode(open = codeDrawer.hidden) {
 }
 
 const codeEdited = debounce(() => {
-    const text = models[doc.mode].getValue();
+    const text = codeModel().getValue();
     codePending = false;
     try {
-        const parsed = parseCode(text, doc.mode, catalog, doc);
+        const parsed = parseCode(text, { mode: doc.mode, language: languageOf(doc) }, catalog, doc);
         codeError = undefined;
         parsed.doc.name = doc.name;
         doc = parsed.doc;
         current = { code: text, ranges: parsed.ranges, mainStart: parsed.mainStart };
         codeSource = 'code';
         designer.setDoc(doc, { keepHistory: true });
-        monaco.editor.setModelMarkers(models[doc.mode], 'designer', []);
+        monaco.editor.setModelMarkers(codeModel(), 'designer', []);
         let custom = 0;
         walk(doc.body, b => { if (b.kind === 'code') custom++; });
         codeNote.textContent = custom ? `Diagram updated · ${plural(custom, 'part')} shown as custom code` : 'Diagram updated';
@@ -206,7 +208,7 @@ const codeEdited = debounce(() => {
         codeError = err.message;
         codeNote.textContent = `The diagram updates when the code is valid: ${err.message}`;
         codeNote.className = 'code-note error';
-        if (err.line) monaco.editor.setModelMarkers(models[doc.mode], 'designer', [{ severity: monaco.MarkerSeverity.Error, message: err.message, startLineNumber: err.line, startColumn: (err.column ?? 0) + 1, endLineNumber: err.line, endColumn: (err.column ?? 0) + 2 }]);
+        if (err.line) monaco.editor.setModelMarkers(codeModel(), 'designer', [{ severity: monaco.MarkerSeverity.Error, message: err.message, startLineNumber: err.line, startColumn: (err.column ?? 0) + 1, endLineNumber: err.line, endColumn: (err.column ?? 0) + 2 }]);
     }
 }, 450);
 
@@ -254,8 +256,9 @@ function afterEdit() {
 
 function updateHeader() {
     titleInput.value = doc.name;
-    modeBadge.textContent = doc.mode === 'workflow' ? 'Workflow · JavaScript' : 'Script · TypeScript';
+    modeBadge.replaceChildren(`${doc.mode === 'workflow' ? 'Workflow' : 'Script'} · ${languageOf(doc) === 'typescript' ? 'TypeScript' : 'JavaScript'}`, icon('chevron-down', 12));
     modeBadge.className = `mode-badge ${doc.mode}`;
+    modeBadge.disabled = !!session;
     undoButton.disabled = !designer.canUndo || !!session;
     redoButton.disabled = !designer.canRedo || !!session;
     const errors = designer.allProblems.filter(p => p.severity === 'error').length;
@@ -267,7 +270,7 @@ function updateHeader() {
     document.title = `${doc.name || 'Untitled'} · Script Designer`;
 }
 
-function setDoc(next: Doc, keepHistory = false) {
+function setDoc(next: Doc, keepHistory = false, fit = true) {
     stopRun();
     doc = next;
     codeSource = 'designer';
@@ -277,15 +280,51 @@ function setDoc(next: Doc, keepHistory = false) {
     showCode();
     save();
     updateHeader();
-    requestAnimationFrame(() => designer.canvas.fit(true));
+    if (fit) requestAnimationFrame(() => designer.canvas.fit(true));
+}
+
+// ---- Kind and language ----
+
+const LANGUAGE_KEY = `${STORAGE}:language`;
+/** The language the gallery opens things in: the last one picked there. */
+let galleryLanguage: Language = localStorage.getItem(LANGUAGE_KEY) === 'typescript' ? 'typescript' : 'javascript';
+
+function openKindMenu() {
+    if (session) return;
+    const option = (label: string, hint: string, selected: boolean, pick: () => void) =>
+        h('button', { class: `kind-option${selected ? ' selected' : ''}`, 'aria-pressed': String(selected), onclick: () => { close(); if (!selected) pick(); } },
+            h('span', { class: 'kind-check' }, selected ? icon('check', 14) : null), h('strong', null, label), h('span', { class: 'muted' }, hint));
+    const language = languageOf(doc);
+    const content = h('div', { class: 'kind-menu' },
+        h('div', { class: 'kind-group', role: 'group', 'aria-label': 'Kind' },
+            h('div', { class: 'kind-heading' }, 'Kind'),
+            option('Workflow', 'Durable: can wait for days, for people and for retries.', doc.mode === 'workflow', () => changeKind({ mode: 'workflow' })),
+            option('Script', 'Runs start to finish in one go and gives back a result.', doc.mode === 'script', () => changeKind({ mode: 'script' }))),
+        h('div', { class: 'kind-group', role: 'group', 'aria-label': 'Language' },
+            h('div', { class: 'kind-heading' }, 'Language'),
+            option('JavaScript', 'Types go in JSDoc comments.', language === 'javascript', () => changeKind({ language: 'javascript' })),
+            option('TypeScript', 'Typed inputs and data. The types are removed before it runs.', language === 'typescript', () => changeKind({ language: 'typescript' }))));
+    const close = popover(modeBadge, content, { className: 'kind-popover' });
+    content.querySelector<HTMLElement>('.kind-option.selected')?.focus();
+}
+
+/** Switches between workflow and script, or JavaScript and TypeScript. The diagram stays; the code is written again. Undo puts it back. */
+function changeKind(next: { mode?: Mode; language?: Language }) {
+    if (codePending) codeEdited.flush();
+    if (codeError) { toast(`Fix the code first: ${codeError}`); return; }
+    const before = designer.allProblems.filter(p => p.severity === 'error').length;
+    setDoc({ ...structuredClone(doc), language: languageOf(doc), ...next }, true, false);
+    const after = designer.allProblems.filter(p => p.severity === 'error').length;
+    const what = next.mode ? (next.mode === 'workflow' ? 'a workflow' : 'a script') : (next.language === 'typescript' ? 'TypeScript' : 'JavaScript');
+    toast(after > before ? `Now ${what}. ${plural(after - before, 'step')} to fix: see the red cards.` : `Now ${what}. Undo switches it back.`, after <= before);
 }
 
 // ---- Running ----
 
 function compiledScript(): CompiledScript | string {
-    const code = codeSource === 'code' ? models[doc.mode].getValue() : current.code;
+    const code = codeSource === 'code' ? codeModel().getValue() : current.code;
     let script = code;
-    if (doc.mode === 'script') {
+    if (languageOf(doc) === 'typescript') {
         try { script = stripTypes(code); }
         catch (e) { return e instanceof StripError ? e.message : `The TypeScript has a mistake: ${(e as Error).message}`; }
     }
@@ -625,29 +664,41 @@ function spanText(ms: number) {
 // ---- Templates ----
 
 function openGallery() {
-    const card = (t: Template) => h('button', { class: 'template-card', onclick: () => { close(); setDoc(t.doc()); toast(`Opened “${t.name}”`, true); } },
+    let language = galleryLanguage;
+    const card = (t: Template) => h('button', { class: 'template-card', onclick: () => { close(); setDoc({ ...t.doc(), language }); toast(`Opened “${t.name}”`, true); } },
         h('span', { class: 'template-icon' }, icon(t.icon, 20)), h('strong', null, t.name), h('span', { class: 'muted' }, t.description));
-    const blank = (mode: Mode) => h('button', { class: 'template-card blank', onclick: () => { close(); setDoc(emptyDoc(mode)); } },
+    const blank = (mode: Mode) => h('button', { class: 'template-card blank', onclick: () => { close(); setDoc(emptyDoc(mode, language)); } },
         h('span', { class: 'template-icon' }, icon('plus', 20)), h('strong', null, mode === 'workflow' ? 'Blank workflow' : 'Blank script'),
-        h('span', { class: 'muted' }, mode === 'workflow' ? 'Durable JavaScript that can wait for days.' : 'A TypeScript script that runs and returns a result.'));
+        h('span', { class: 'muted' }, mode === 'workflow' ? 'Steps that can wait for days: timers, approvals, retries.' : 'Runs start to finish and gives back a result.'));
     const exampleButtons = playgroundExamples.map(e =>
-        h('button', { class: 'example-row', onclick: () => { close(); openExample(e.id); } }, h('strong', null, e.name), h('span', { class: 'muted' }, e.description)));
+        h('button', { class: 'example-row', onclick: () => { close(); openExample(e.id, language); } }, h('strong', null, e.name), h('span', { class: 'muted' }, e.description)));
+    const languages = ['javascript', 'typescript'] as const;
+    const languageButtons = languages.map(l => h('button', {
+        role: 'radio', 'aria-checked': String(l === language), class: l === language ? 'on' : '',
+        onclick: () => {
+            language = galleryLanguage = l;
+            localStorage.setItem(LANGUAGE_KEY, l);
+            languageButtons.forEach((b, i) => { const on = languages[i] === l; b.classList.toggle('on', on); b.setAttribute('aria-checked', String(on)); });
+        },
+    }, l === 'javascript' ? 'JavaScript' : 'TypeScript'));
     const paste = h('textarea', { class: 'paste-code', rows: 5, spellcheck: false, placeholder: 'async function main(input) {\n    …\n}' });
-    const pasteMode = h('select', { 'aria-label': 'Language' }, h('option', { value: 'workflow' }, 'Workflow (JavaScript)'), h('option', { value: 'script' }, 'Script (TypeScript)'));
+    const pasteMode = h('select', { 'aria-label': 'Kind' }, h('option', { value: 'workflow' }, 'Workflow'), h('option', { value: 'script' }, 'Script'));
     const body = h('div', { class: 'gallery' },
-        h('h2', null, 'What do you want to build?'),
-        h('p', { class: 'muted' }, 'Start from a template and change it, or start blank. Everything is saved in this browser as you go.'),
-        h('h3', null, 'Workflows', h('span', { class: 'muted' }, ' · durable JavaScript: waits, approvals, retries')),
+        h('div', { class: 'gallery-head' },
+            h('h2', null, 'What do you want to build?'),
+            h('div', { class: 'gallery-language' }, h('span', { class: 'muted' }, 'Write it in'), h('div', { class: 'segmented small', role: 'radiogroup', 'aria-label': 'Language' }, ...languageButtons))),
+        h('p', { class: 'muted' }, 'Start from a template and change it, or start blank. Everything is saved in this browser as you go. You can switch between JavaScript and TypeScript, or workflow and script, at any time.'),
+        h('h3', null, 'Workflows', h('span', { class: 'muted' }, ' · durable: waits, approvals, retries')),
         h('div', { class: 'template-grid' }, blank('workflow'), ...workflowTemplates.map(card)),
-        h('h3', null, 'Scripts', h('span', { class: 'muted' }, ' · TypeScript that calculates and decides')),
+        h('h3', null, 'Scripts', h('span', { class: 'muted' }, ' · run start to finish: calculate and decide')),
         h('div', { class: 'template-grid' }, blank('script'), ...scriptTemplates.map(card)),
         h('details', { class: 'more' }, h('summary', null, 'Open hand-written code'),
             h('p', { class: 'muted' }, 'The playground\'s examples are plain code. The designer reads them back into blocks:'),
             h('div', { class: 'example-list' }, ...exampleButtons),
-            h('p', { class: 'muted' }, 'Or paste your own:'), paste,
+            h('p', { class: 'muted' }, 'Or paste your own, in JavaScript or TypeScript:'), paste,
             h('div', { class: 'dialog-actions' }, pasteMode, h('button', { onclick: () => {
                 try {
-                    const parsed = parseCode(paste.value, pasteMode.value as Mode, catalog);
+                    const parsed = readPasted(paste.value, pasteMode.value as Mode, language);
                     close();
                     setDoc(parsed.doc);
                 } catch (err) { toast(`That code couldn't be read: ${(err as Error).message}`); }
@@ -655,11 +706,20 @@ function openGallery() {
     const close = modal(body, 'wide');
 }
 
+/** Reads pasted code in the language picked, or as TypeScript when it only makes sense that way. */
+function readPasted(code: string, mode: Mode, language: Language) {
+    try { return parseCode(code, { mode, language }, catalog); }
+    catch (err) {
+        if (language === 'typescript') throw err;
+        try { return parseCode(code, { mode, language: 'typescript' }, catalog); } catch { throw err; }
+    }
+}
+
 type PlaygroundExample = { id: string; name: string; file: string; description: string; args: unknown[]; events?: Record<string, string> };
 const playgroundExamples = exampleIndex as PlaygroundExample[];
 
-/** Opens one of the playground's hand-written examples by reading its code back into blocks. */
-function openExample(id: string): boolean {
+/** Opens one of the playground's hand-written examples (JavaScript) by reading its code back into blocks. */
+function openExample(id: string, language: Language = 'javascript'): boolean {
     const e = playgroundExamples.find(x => x.id === id);
     if (!e) return false;
     try {
@@ -667,6 +727,7 @@ function openExample(id: string): boolean {
         parsed.doc.name = e.name;
         parsed.doc.params.forEach((p, i) => p.sample = e.args[i]);
         parsed.doc.samples = e.events;
+        parsed.doc.language = language;
         setDoc(parsed.doc);
         toast(`Opened the “${e.name}” example from its code`, true);
         return true;
@@ -678,6 +739,16 @@ function openExample(id: string): boolean {
 
 // ---- Sharing ----
 
+/** The design as JavaScript, for the playground (which runs JavaScript). */
+function javaScriptCode(): string {
+    const code = codeSource === 'code' ? codeModel().getValue() : current.code;
+    if (languageOf(doc) === 'javascript') return code;
+    // The diagram written as JavaScript reads best. Custom code can still hold types: strip them then.
+    const js = generate({ ...doc, language: 'javascript' }, catalog).code;
+    try { parseCode(js, { mode: doc.mode, language: 'javascript' }, catalog); return js; }
+    catch { try { return stripTypes(code); } catch { return js; } }
+}
+
 async function share() {
     const code = await encodeShare({ doc });
     const url = `${location.origin}${location.pathname}#d=${code}`;
@@ -686,7 +757,8 @@ async function share() {
 
 /** The playground takes a share link of { e: example, c: code, a: arguments JSON }. */
 async function openInPlayground() {
-    const code = await encodeShare({ e: 'hello', c: codeSource === 'code' ? models.workflow.getValue() : current.code, a: JSON.stringify(doc.params.map(p => p.sample ?? null), null, 2) });
+    if (codePending) codeEdited.flush();
+    const code = await encodeShare({ e: 'hello', c: javaScriptCode(), a: JSON.stringify(doc.params.map(p => p.sample ?? null), null, 2) });
     location.href = `../#code=${code}`;
 }
 
@@ -705,18 +777,21 @@ async function fromHash(): Promise<boolean> {
         if (src) {
             // From the playground: { c: code, a: args JSON, m: mode }
             const data = await decodeShare<{ c: string; a?: string; m?: Mode; n?: string }>(src);
-            const parsed = parseCode(data.c, data.m ?? 'workflow', catalog);
+            const parsed = parseCode(data.c, { mode: data.m ?? 'workflow', language: 'javascript' }, catalog);
             parsed.doc.name = data.n ?? 'From the playground';
             try { const args = JSON.parse(data.a ?? '[]'); parsed.doc.params.forEach((p, i) => p.sample = args[i]); } catch { /* keep defaults */ }
             setDoc(parsed.doc);
             history.replaceState(null, '', location.pathname);
             return true;
         }
+        // `&lang=typescript` (or javascript) opens an example or template in that language.
+        const lang = hash.get('lang');
+        const language: Language | undefined = lang === 'typescript' || lang === 'javascript' ? lang : undefined;
         const example = hash.get('example');
-        if (example && openExample(example)) { history.replaceState(null, '', location.pathname); return true; }
+        if (example && openExample(example, language)) { history.replaceState(null, '', location.pathname); return true; }
         const t = hash.get('template');
         const template = t ? allTemplates.find(x => x.id === t) : undefined;
-        if (template) { setDoc(template.doc()); history.replaceState(null, '', location.pathname); return true; }
+        if (template) { setDoc({ ...template.doc(), ...(language ? { language } : {}) }); history.replaceState(null, '', location.pathname); return true; }
     } catch (e) {
         toast(`That link couldn't be opened: ${(e as Error).message}`);
     }
@@ -792,6 +867,7 @@ Object.assign(window, {
     designerDebug: {
         get doc() { return doc; },
         get session() { return session; },
-        markers: () => monaco.editor.getModelMarkers({ resource: models[doc.mode].uri }).filter(m => m.severity >= monaco.MarkerSeverity.Warning).map(m => `${m.startLineNumber}: ${m.message}`),
+        code: () => codeModel().getValue(),
+        markers: () => monaco.editor.getModelMarkers({ resource: codeModel().uri }).filter(m => m.severity >= monaco.MarkerSeverity.Warning).map(m => `${m.startLineNumber}: ${m.message}`),
     },
 });

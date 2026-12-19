@@ -45,7 +45,7 @@ features:
     link: /guide/versioning
   - icon: 🧩
     title: A visual designer, if you want one
-    details: "Build workflows and TypeScript scripts as a diagram that writes plain code, and watch a run move through it live: the path it took, the step it's on, what it's waiting for."
+    details: "Build workflows and scripts as a diagram that writes plain JavaScript or TypeScript, and watch a run move through it live: the path it took, the step it's on, what it's waiting for."
     link: /guide/visual-designer
   - icon: 📦
     title: Embedded, not a platform

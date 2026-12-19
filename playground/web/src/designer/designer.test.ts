@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { playgroundCatalog } from './catalog';
 import { generate } from './codegen';
-import { emptyDoc, walk, type Block, type Doc } from './model';
+import { emptyDoc, languageOf, walk, type Block, type Doc } from './model';
 import { parseCode } from './parse';
 import { scopeAt, useCatalog } from './scope';
 import { stripTypes } from './strip-types';
@@ -19,9 +19,9 @@ function shape(doc: Doc) {
 }
 
 describe('templates', () => {
-    for (const template of allTemplates) {
-        describe(template.name, () => {
-            const doc = template.doc();
+    for (const template of allTemplates) for (const language of ['javascript', 'typescript'] as const) {
+        describe(`${template.name} in ${language}`, () => {
+            const doc = { ...template.doc(), language };
             const { code, ranges } = generate(doc, playgroundCatalog);
 
             it('has no problems', () => {
@@ -29,7 +29,8 @@ describe('templates', () => {
             });
 
             it('parses back into the same blocks', () => {
-                const parsed = parseCode(code, doc.mode, playgroundCatalog, doc);
+                const parsed = parseCode(code, { mode: doc.mode, language }, playgroundCatalog, doc);
+                expect(parsed.doc.language).toBe(language);
                 expect(shape(parsed.doc)).toEqual(shape(doc));
                 expect(parsed.doc.description).toEqual(doc.description);
                 expect(parsed.doc.params.map(p => [p.name, p.shape, p.defaultCode])).toEqual(doc.params.map(p => [p.name, p.shape, p.defaultCode]));
@@ -47,12 +48,17 @@ describe('templates', () => {
                 }
             });
 
-            if (doc.mode === 'script') {
+            if (language === 'typescript') {
                 it('strips to valid JavaScript with the same offsets', () => {
                     const js = stripTypes(code);
                     expect(js.length).toEqual(code.length);
-                    expect(() => parseCode(js, 'workflow', playgroundCatalog)).not.toThrow();
-                    expect(js).not.toMatch(/interface |: number|: string/);
+                    expect(() => parseCode(js, { mode: doc.mode, language: 'javascript' }, playgroundCatalog)).not.toThrow();
+                    expect(js).not.toMatch(/interface |: number|: string|waitForEvent</);
+                });
+            } else {
+                it('is plain JavaScript, with types in JSDoc', () => {
+                    expect(code).not.toMatch(/^interface |\): Promise|waitForEvent</m);
+                    if (doc.params.some(p => p.shape.type === 'object')) expect(code).toContain('@param {');
                 });
             }
         });
@@ -69,8 +75,50 @@ describe('the playground examples', () => {
             expect(custom, 'blocks the designer kept as code').toEqual([]);
             const again = parseCode(generate(parsed.doc, playgroundCatalog).code, 'workflow', playgroundCatalog);
             expect(shape(again.doc)).toEqual(shape(parsed.doc));
+            // Switched to TypeScript, it's the same diagram.
+            const ts = generate({ ...parsed.doc, language: 'typescript' }, playgroundCatalog).code;
+            expect(shape(parseCode(ts, { mode: 'workflow', language: 'typescript' }, playgroundCatalog).doc)).toEqual(shape(parsed.doc));
         });
     }
+});
+
+describe('language', () => {
+    it('is its own choice, apart from workflow or script', () => {
+        const tsWorkflow = generate(emptyDoc('workflow', 'typescript'), playgroundCatalog).code;
+        expect(tsWorkflow).toContain('interface Input {');
+        expect(tsWorkflow).toContain('async function main(input: Input)');
+        const jsScript = generate(emptyDoc('script', 'javascript'), playgroundCatalog).code;
+        expect(jsScript).toContain('@param {{ amount: number }} input');
+        expect(jsScript).toContain('async function main(input)');
+    });
+
+    it('defaults designs saved before there was a choice to what they were then', () => {
+        expect(languageOf({ mode: 'workflow' })).toBe('javascript');
+        expect(languageOf({ mode: 'script' })).toBe('typescript');
+        expect(languageOf({ mode: 'script', language: 'javascript' })).toBe('javascript');
+        const old: Doc = { mode: 'script', name: 'x', params: [{ name: 'n', shape: { type: 'number' } }], body: [] };
+        expect(generate(old, playgroundCatalog).code).toContain('main(n: number)');
+    });
+
+    it('flags custom code that only works in TypeScript once the design is JavaScript', () => {
+        const doc: Doc = { mode: 'script', language: 'javascript', name: 'x', params: [], body: [{ kind: 'code', id: 'c', code: 'const n: number = 1;' }] };
+        expect(validate(doc, playgroundCatalog).some(p => p.blockId === 'c' && p.severity === 'error')).toBe(true);
+        expect(validate({ ...doc, language: 'typescript' }, playgroundCatalog).some(p => p.blockId === 'c')).toBe(false);
+    });
+
+    it('reads typed waits and parameters in a TypeScript workflow', () => {
+        const code = [
+            'interface Ticket {', '    id: string;', '}', '',
+            'async function main(ticket: Ticket) {',
+            "    const review = await waitForEvent<{ approved: boolean }>('review', { timeout: '1d' });",
+            "    await sleep('1h');",
+            '    return review.approved;', '}', '',
+        ].join('\n');
+        const { doc } = parseCode(code, { mode: 'workflow', language: 'typescript' }, playgroundCatalog);
+        expect(doc.params[0].shape).toEqual({ type: 'object', fields: [{ name: 'id', shape: { type: 'string' } }] });
+        expect(doc.body.map(b => b.kind)).toEqual(['event', 'wait', 'return']);
+        expect((doc.body[0] as Extract<Block, { kind: 'event' }>).payload).toEqual({ type: 'object', fields: [{ name: 'approved', shape: { type: 'boolean' } }] });
+    });
 });
 
 describe('declarations', () => {

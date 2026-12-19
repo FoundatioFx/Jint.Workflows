@@ -3,8 +3,16 @@
 // why the designer is a structured flow and not a free-form graph: every diagram is valid code,
 // and code the designer generates parses back into the same diagram.
 
-/** `workflow`: durable JavaScript (sleep, waitForEvent...). `script`: a plain TypeScript script. */
+/** `workflow`: durable, so it can wait (sleep, waitForEvent, retries). `script`: runs start to finish in one go. */
 export type Mode = 'workflow' | 'script';
+
+/** What the code is written in. Either kind of document can be either language. */
+export type Language = 'javascript' | 'typescript';
+
+/** A document's language. Designs saved before documents had one were JavaScript workflows and TypeScript scripts. */
+export function languageOf(doc: Pick<Doc, 'mode' | 'language'>): Language {
+    return doc.language ?? (doc.mode === 'script' ? 'typescript' : 'javascript');
+}
 
 /** The shape of a value, used for the data picker, validation and TypeScript types. */
 export type Shape =
@@ -217,6 +225,8 @@ export type BlockKind = Block['kind'];
 
 export interface Doc {
     mode: Mode;
+    /** Defaults by mode for older designs: see `languageOf`. */
+    language?: Language;
     name: string;
     /** Written as the comment at the top of the file. */
     description?: string;
@@ -309,10 +319,10 @@ export function alwaysEnds(blocks: Block[]): boolean {
     return false;
 }
 
-export function emptyDoc(mode: Mode): Doc {
+export function emptyDoc(mode: Mode, language: Language = mode === 'script' ? 'typescript' : 'javascript'): Doc {
     return mode === 'workflow'
-        ? { mode, name: 'My workflow', params: [{ name: 'input', shape: { type: 'object', fields: [{ name: 'email', shape: { type: 'string' } }] }, sample: { email: 'ada@example.com' } }], body: [] }
-        : { mode, name: 'My script', params: [{ name: 'input', shape: { type: 'object', fields: [{ name: 'amount', shape: { type: 'number' } }] }, sample: { amount: 100 } }], body: [] };
+        ? { mode, language, name: 'My workflow', params: [{ name: 'input', shape: { type: 'object', fields: [{ name: 'email', shape: { type: 'string' } }] }, sample: { email: 'ada@example.com' } }], body: [] }
+        : { mode, language, name: 'My script', params: [{ name: 'input', shape: { type: 'object', fields: [{ name: 'amount', shape: { type: 'number' } }] }, sample: { amount: 100 } }], body: [] };
 }
 
 export const durationText = (amount: number, unit: DurationUnit) => `${amount}${unit}`;

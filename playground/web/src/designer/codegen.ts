@@ -1,9 +1,9 @@
-// Turns a designer document into code: JavaScript for workflows, TypeScript for scripts.
+// Turns a designer document into code, in JavaScript or TypeScript (`languageOf(doc)`).
 // Records where each block's code starts and ends, so the run view can map what the engine
 // executed (statement offsets) back to blocks.
 import { parseExpression } from '@babel/parser';
 import type { Catalog, CatalogFunction } from './catalog';
-import { childLists, walk, type Block, type Condition, type Doc, type Param, type Rule, type Shape, type TextPart, type Value } from './model';
+import { childLists, languageOf, walk, type Block, type Condition, type Doc, type Param, type Rule, type Shape, type TextPart, type Value } from './model';
 import { shapeOfWrite } from './scope';
 
 export interface BlockRange { id: string; start: number; end: number }
@@ -38,7 +38,7 @@ class Writer {
 }
 
 export function generate(doc: Doc, catalog: Catalog): Generated {
-    const ts = doc.mode === 'script';
+    const ts = languageOf(doc) === 'typescript';
     const fns = new Map(catalog.functions.map(f => [f.name, f]));
     const decl = planDeclarations(doc);
     const w = new Writer();

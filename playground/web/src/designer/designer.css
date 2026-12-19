@@ -67,6 +67,17 @@ button .icon { vertical-align: -3px; }
 .doc-title:hover { border-color: var(--border); }
 .mode-badge { font-size: 11px; font-weight: 600; letter-spacing: .3px; padding: 3px 8px; border-radius: 999px; white-space: nowrap; background: var(--brand-soft); color: var(--brand-strong); }
 .mode-badge.script { background: var(--chip); color: var(--chip-text); }
+button.mode-badge { border: 0; display: inline-flex; align-items: center; gap: 4px; cursor: pointer; }
+button.mode-badge:hover:not(:disabled) { filter: brightness(.96); box-shadow: 0 0 0 1px currentColor inset; }
+button.mode-badge:disabled { cursor: default; opacity: .8; }
+.kind-menu { display: flex; flex-direction: column; gap: 10px; padding: 10px; width: 300px; overflow: auto; }
+.kind-group { display: flex; flex-direction: column; gap: 2px; }
+.kind-heading { font-size: 11px; font-weight: 700; letter-spacing: .5px; text-transform: uppercase; color: var(--muted); padding: 2px 8px 4px; }
+.kind-option { display: grid; grid-template-columns: 18px 1fr; column-gap: 6px; text-align: left; border: 0; background: none; padding: 7px 8px; border-radius: 8px; }
+.kind-option:hover, .kind-option:focus-visible { background: var(--panel-2); }
+.kind-option.selected { background: var(--brand-soft); }
+.kind-option .kind-check { grid-row: span 2; color: var(--brand-strong); padding-top: 2px; }
+.kind-option .muted { font-size: 12px; line-height: 1.35; }
 .header-actions { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
 .header-actions .divider { width: 1px; height: 22px; background: var(--border); margin: 0 4px; }
 .button-link { padding: 6px 10px; text-decoration: none; color: var(--muted); font-weight: 500; border-radius: 8px; }
@@ -392,6 +403,8 @@ button .icon { vertical-align: -3px; }
 .run-inputs { display: flex; flex-direction: column; gap: 10px; }
 .run-options { display: flex; gap: 20px; align-items: center; margin-top: 12px; flex-wrap: wrap; font-size: 13px; }
 .template-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 10px; }
+.gallery-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.gallery-language { display: flex; align-items: center; gap: 8px; font-size: 13px; }
 .template-card { display: flex; flex-direction: column; gap: 4px; text-align: left; padding: 14px; border-radius: 12px; border: 1px solid var(--border); background: var(--panel-2); }
 .template-card:hover:not(:disabled) { border-color: var(--brand); background: var(--brand-soft); }
 .template-card .muted { font-size: 13px; }

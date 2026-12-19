@@ -83,7 +83,9 @@ export class ScriptDesigner {
         // Shortcuts work wherever the focus is, unless someone is typing.
         document.addEventListener('keydown', e => {
             const target = e.target as HTMLElement;
-            if (target === document.body || this.el.contains(target)) this.keydown(e);
+            // Undo and redo work from anywhere on the page (a toolbar button, say), except inside a dialog.
+            const history = (e.ctrlKey || e.metaKey) && ['z', 'y'].includes(e.key.toLowerCase()) && !target.closest('[role="dialog"]');
+            if (target === document.body || this.el.contains(target) || history) this.keydown(e);
         });
         this.canvas.el.addEventListener('dragstart', e => { this.draggingId = (e.target as HTMLElement).closest<HTMLElement>('.card')?.dataset.id; });
         document.addEventListener('dragend', () => { this.draggingId = undefined; });
@@ -139,9 +141,11 @@ export class ScriptDesigner {
         const prev = this.history.pop();
         if (!prev) return;
         this.future.push(JSON.stringify(this.doc));
+        const mode = this.doc.mode;
         this.doc = this.restore(prev);
         this.lastEdit = { key: '', at: 0 };
         this.refresh(true);
+        if (this.doc.mode !== mode) this.renderToolbox();
         this.options.onChange?.(this.doc);
     }
 
@@ -149,9 +153,11 @@ export class ScriptDesigner {
         const next = this.future.pop();
         if (!next) return;
         this.history.push(JSON.stringify(this.doc));
+        const mode = this.doc.mode;
         this.doc = this.restore(next);
         this.lastEdit = { key: '', at: 0 };
         this.refresh(true);
+        if (this.doc.mode !== mode) this.renderToolbox();
         this.options.onChange?.(this.doc);
     }
 

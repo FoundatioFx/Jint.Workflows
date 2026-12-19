@@ -2,8 +2,8 @@ import { expect, test, type Page } from '@playwright/test';
 
 const url = '/playground/designer/';
 
-async function open(page: Page, template = 'support-approval') {
-    await page.goto(`${url}#template=${template}`);
+async function open(page: Page, template = 'support-approval', lang?: 'javascript' | 'typescript') {
+    await page.goto(`${url}#template=${template}${lang ? `&lang=${lang}` : ''}`);
     await expect(page.locator('.card').first()).toBeVisible();
 }
 
@@ -26,7 +26,7 @@ test('a first visit offers templates, and picking one draws it', async ({ page }
     await expect(gallery).toBeVisible();
     await gallery.getByRole('button', { name: /Score a sales lead/ }).click();
     await expect(gallery).toBeHidden();
-    await expect(page.locator('.mode-badge')).toHaveText('Script · TypeScript');
+    await expect(page.locator('.mode-badge')).toHaveText('Script · JavaScript');
     await expect(card(page, 'Set score').first()).toBeVisible();
     await expect(page.locator('.doc-title')).toHaveValue('Score a sales lead');
 });
@@ -190,17 +190,22 @@ test('opens the playground examples from their code', async ({ page }) => {
     await expect(page.locator('.card.kind-code')).toHaveCount(0);
 });
 
-test('a share link opens the same design', async ({ page, context }) => {
-    await open(page, 'triage');
+test('a share link opens the same design', async ({ page, context, browser }) => {
+    await open(page, 'triage', 'typescript');
     await context.grantPermissions(['clipboard-read', 'clipboard-write']);
     await page.locator('.doc-title').fill('My triage');
     await page.getByRole('button', { name: 'Share' }).click();
     await expect(page.locator('.toast')).toContainText('Link copied');
-    const link = page.url();
-    const other = await context.newPage();
+    const link = await page.evaluate(() => navigator.clipboard.readText());
+    expect(link).toMatch(/#d=/);
+    // Someone else's browser: nothing saved there.
+    const elsewhere = await browser.newContext();
+    const other = await elsewhere.newPage();
     await other.goto(link);
     await expect(other.locator('.doc-title')).toHaveValue('My triage');
     await expect(other.locator('.card.kind-switch')).toBeVisible();
+    await expect(other.locator('.mode-badge')).toHaveText('Workflow · TypeScript');
+    await elsewhere.close();
 });
 
 test('remembers the design in this browser', async ({ page }) => {
@@ -264,9 +269,9 @@ test('a workflow opens in the playground as code', async ({ page }) => {
     await expect(page.locator('#input')).toHaveValue(/user_42/);
 });
 
-for (const template of ['shipping-quote', 'lead-score', 'ai-triage-script', 'support-approval', 'agent', 'triage', 'digest']) {
-    test(`the code for ${template} has no type errors`, async ({ page }) => {
-        await open(page, template);
+for (const template of ['shipping-quote', 'lead-score', 'ai-triage-script', 'support-approval', 'agent', 'triage', 'digest']) for (const lang of ['javascript', 'typescript'] as const) {
+    test(`the code for ${template} in ${lang} has no type errors`, async ({ page }) => {
+        await open(page, template, lang);
         await page.getByRole('button', { name: 'Code', exact: true }).click();
         await expect(page.locator('.code-editor .view-lines')).toContainText('async function main');
         const markers = () => page.evaluate(() => (window as unknown as { designerDebug: { markers(): string[] } }).designerDebug.markers());
@@ -274,13 +279,84 @@ for (const template of ['shipping-quote', 'lead-score', 'ai-triage-script', 'sup
         await page.locator('.code-editor .view-line', { hasText: 'async function main' }).click();
         await page.keyboard.press('End');
         await page.keyboard.press('Enter');
-        await page.keyboard.insertText(template.includes('script') || ['shipping-quote', 'lead-score'].includes(template) ? 'const check: number = missingName;' : 'const check = missingName;');
-        await expect.poll(markers, { timeout: 15_000 }).toContainEqual(expect.stringContaining('missingName'));
+        await page.keyboard.insertText(lang === 'typescript' ? 'const check: number = missingName;' : 'const check = missingName;');
+        await expect.poll(markers, { timeout: 30_000 }).toContainEqual(expect.stringContaining('missingName'));
         // ...and once it's gone (Monaco undoes a word at a time), nothing else is left.
         for (let i = 0; i < 10; i++) await page.keyboard.press('Control+z');
-        await expect.poll(markers, { timeout: 15_000 }).toEqual([]);
+        await expect.poll(markers, { timeout: 30_000 }).toEqual([]);
     });
 }
+
+test('switches a workflow to TypeScript and back, and it still runs', async ({ page }) => {
+    await open(page);
+    const badge = page.locator('.mode-badge');
+    await expect(badge).toHaveText('Workflow · JavaScript');
+    await page.getByRole('button', { name: 'Code', exact: true }).click();
+    const code = page.locator('.code-editor .view-lines');
+    await expect(code).toContainText('@param');
+    await badge.click();
+    await page.locator('.kind-popover').getByRole('button', { name: /TypeScript/ }).click();
+    await expect(badge).toHaveText('Workflow · TypeScript');
+    await expect(code).toContainText('interface Ticket {');
+    const source = () => page.evaluate(() => (window as unknown as { designerDebug: { code(): string } }).designerDebug.code());
+    expect(await source()).toContain("await waitForEvent<{ approved: boolean; note?: string; edits?: string }>('review'");
+    // Same diagram, and it runs as TypeScript.
+    await expect(card(page, 'Wait for “review”')).toBeVisible();
+    await startRun(page);
+    await page.locator('.bubble.waiting').getByRole('button', { name: 'Send it' }).click();
+    await expect(page.locator('.status-pill')).toHaveText(/Finished/);
+    await page.getByRole('button', { name: 'Back to editing' }).click();
+    // Undo switches it back.
+    await page.keyboard.press('Control+z');
+    await expect(badge).toHaveText('Workflow · JavaScript');
+    await expect(code).toContainText('@param');
+});
+
+test('a script can be JavaScript, and a workflow step in a script is flagged', async ({ page }) => {
+    await open(page, 'shipping-quote', 'javascript');
+    await expect(page.locator('.mode-badge')).toHaveText('Script · JavaScript');
+    await startRun(page);
+    await expect(page.locator('.status-pill')).toHaveText(/Finished/);
+    await expect(page.locator('.io.result')).toContainText('"total": 53.5');
+    await page.getByRole('button', { name: 'Back to editing' }).click();
+    // Turning a workflow into a script keeps its steps, and flags the ones that need a workflow.
+    await open(page, 'drip');
+    await page.locator('.mode-badge').click();
+    await page.locator('.kind-popover').getByRole('button', { name: /^Script/ }).click();
+    await expect(page.locator('.mode-badge')).toHaveText('Script · JavaScript');
+    await expect(page.locator('.card.kind-wait').first()).toHaveClass(/has-error/);
+    await expect(page.locator('.toolbox .step-item', { has: page.locator('.step-label', { hasText: /^Wait$/ }) })).toHaveCount(0);
+});
+
+test('the gallery opens templates and blank designs in the language picked', async ({ page }) => {
+    await page.goto(url);
+    const gallery = page.locator('.gallery');
+    await gallery.getByRole('radio', { name: 'TypeScript' }).click();
+    await expect(gallery.getByRole('radio', { name: 'TypeScript' })).toHaveClass(/\bon\b/);
+    await expect(gallery.getByRole('radio', { name: 'JavaScript' })).not.toHaveClass(/\bon\b/);
+    await gallery.getByRole('button', { name: /Blank workflow/ }).click();
+    await expect(page.locator('.mode-badge')).toHaveText('Workflow · TypeScript');
+    // It remembers the choice.
+    await page.getByRole('button', { name: 'New' }).click();
+    await expect(gallery.getByRole('radio', { name: 'TypeScript' })).toHaveAttribute('aria-checked', 'true');
+    await gallery.getByRole('radio', { name: 'JavaScript' }).click();
+    await gallery.getByRole('button', { name: /Score a sales lead/ }).click();
+    await expect(page.locator('.mode-badge')).toHaveText('Script · JavaScript');
+    // Pasted TypeScript is read as TypeScript even when JavaScript is picked.
+    await page.getByRole('button', { name: 'New' }).click();
+    await gallery.locator('summary', { hasText: 'Open hand-written code' }).click();
+    await gallery.locator('.paste-code').fill('async function main(n: number) {\n    return n * 2;\n}');
+    await gallery.getByRole('button', { name: 'Open', exact: true }).click();
+    await expect(page.locator('.mode-badge')).toHaveText('Workflow · TypeScript');
+});
+
+test('a TypeScript workflow opens in the playground as JavaScript', async ({ page }) => {
+    await open(page, 'drip', 'typescript');
+    await page.getByRole('link', { name: 'Playground' }).click();
+    await expect(page).toHaveURL(/\/playground\/#code=/);
+    await expect(page.locator('.view-lines')).toContainText('@param');
+    await expect(page.locator('.view-lines')).not.toContainText('interface ');
+});
 
 test('multiline text keeps its lines exactly, typed or pasted', async ({ page, context }) => {
     await context.grantPermissions(['clipboard-read', 'clipboard-write']);

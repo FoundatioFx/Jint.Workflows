@@ -35,3 +35,4 @@ playground/web/node_modules/
 playground/web/public/_framework/
 playground/web/test-results/
 playground/web/playwright-report/
+playground/web/.e2e-dist/

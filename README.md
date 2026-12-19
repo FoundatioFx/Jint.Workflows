@@ -72,7 +72,7 @@ Nothing runs while the workflow waits: it's a small JSON document in your databa
 - 🛠️ **Safe script changes**: an edit that doesn't fit an in-flight run fails fast, and `ReplayWorkflow` checks saved states against a new script in CI.
 - ♾️ **Continue As New**: restart with a fresh journal so long-running loops don't grow forever.
 - ⚡ **Async API**: `RunWorkflowAsync` and friends wait on I/O without blocking threads.
-- 🧩 **A visual designer, if you want one**: build workflows and TypeScript scripts as a diagram that writes plain code, and watch a run move through it live. See [Visual Designer](https://workflow.foundatio.dev/guide/visual-designer).
+- 🧩 **A visual designer, if you want one**: build workflows and scripts as a diagram that writes plain JavaScript or TypeScript, and watch a run move through it live. See [Visual Designer](https://workflow.foundatio.dev/guide/visual-designer).
 
 **For scripts you don't trust**
 

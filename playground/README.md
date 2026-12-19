@@ -29,7 +29,7 @@ For page work, run the build once (it copies `_framework/` into `web/public/`), 
 
 ## Script Designer
 
-`/playground/designer/` builds workflows (JavaScript) and scripts (TypeScript) as a diagram and shows runs on it live. The docs page is [Visual Designer](../docs/guide/visual-designer.md). The code in `web/src/designer/`:
+`/playground/designer/` builds workflows and scripts, in JavaScript or TypeScript, as a diagram and shows runs on it live. The docs page is [Visual Designer](../docs/guide/visual-designer.md). The code in `web/src/designer/`:
 
 - `model.ts`: the document, a tree of blocks. `catalog.ts`: what scripts can call, described for people.
 - `codegen.ts` writes code and records where each block's code is; `parse.ts` reads code back into blocks (anything without a block stays as custom code); `strip-types.ts` blanks TypeScript types out with spaces so offsets don't move.
@@ -42,5 +42,5 @@ The page is `web/src/designer-page.ts`. `ExecutionTracer` only runs for requests
 ```bash
 cd playground/web
 npm test            # unit tests, plus every template on the WebAssembly runtime (needs the build above)
-npm run test:e2e    # Playwright, against a dev server it starts (npx playwright install chromium once)
+npm run test:e2e    # Playwright, against a build it serves (npx playwright install chromium once; E2E_DEV=1 uses a dev server)
 ```
