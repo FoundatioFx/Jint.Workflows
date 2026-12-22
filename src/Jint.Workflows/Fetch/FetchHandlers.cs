@@ -1,5 +1,4 @@
 using System.Net;
-using System.Net.Http;
 using System.Net.Sockets;
 
 namespace Jint.Workflows.Fetch;
@@ -73,6 +72,7 @@ public static class FetchHandlers
                      || (b[0] == 100 && (b[1] & 0xC0) == 64)     // 100.64.0.0/10 carrier-grade NAT
                      || b[0] == 127                              // loopback
                      || (b[0] == 169 && b[1] == 254)             // link-local, cloud metadata
+                     || (b[0] == 168 && b[1] == 63 && b[2] == 129 && b[3] == 16) // Azure's host agent, reachable from every VM
                      || (b[0] == 172 && (b[1] & 0xF0) == 16)     // 172.16.0.0/12
                      || (b[0] == 192 && b[1] == 0 && b[2] == 0)  // 192.0.0.0/24
                      || (b[0] == 192 && b[1] == 0 && b[2] == 2)  // TEST-NET-1
@@ -98,6 +98,8 @@ public static class FetchHandlers
             // 2001::/23 IANA special purpose (Teredo, benchmarking, ORCHID, ...), 2001:db8::/32 documentation.
             if (b[0] == 0x20 && b[1] == 0x01 && b[2] < 0x02) return false;
             if (b[0] == 0x20 && b[1] == 0x01 && b[2] == 0x0d && b[3] == 0xb8) return false;
+            // 3fff::/20 documentation.
+            if (b[0] == 0x3f && b[1] == 0xff && (b[2] & 0xF0) == 0) return false;
             return true;
         }
 

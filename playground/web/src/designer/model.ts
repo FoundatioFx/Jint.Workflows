@@ -253,7 +253,7 @@ export const expr = (code: string): Value => ({ t: 'expr', code });
 export function childLists(block: Block): { key: string; label: string; blocks: Block[] }[] {
     switch (block.kind) {
         case 'if': return [{ key: 'then', label: 'Yes', blocks: block.then }, { key: 'else', label: 'No', blocks: block.else }];
-        case 'switch': return [...block.cases.map((c, i) => ({ key: `case:${c.id}`, label: `Case ${i + 1}`, blocks: c.body })), { key: 'otherwise', label: 'Otherwise', blocks: block.otherwise }];
+        case 'switch': return [...block.cases.map((c, i) => ({ key: `case:${c.id}`, label: `Path ${i + 1}`, blocks: c.body })), { key: 'otherwise', label: 'Otherwise', blocks: block.otherwise }];
         case 'forEach': case 'repeat': case 'while': return [{ key: 'body', label: 'Each time', blocks: block.body }];
         case 'parallel': return block.branches.map((b, i) => ({ key: `branch:${b.id}`, label: `Branch ${i + 1}`, blocks: b.body }));
         case 'try': return [{ key: 'body', label: 'Try', blocks: block.body }, { key: 'handler', label: 'If it fails', blocks: block.handler }];
@@ -262,6 +262,13 @@ export function childLists(block: Block): { key: string; label: string; blocks: 
             : [];
         default: return [];
     }
+}
+
+/** How many steps are inside a block, at any depth. */
+export function countInside(block: Block): number {
+    let n = 0;
+    for (const list of childLists(block)) walk(list.blocks, () => n++);
+    return n;
 }
 
 /** Calls `visit` for every block, depth first, in document order. */
@@ -348,4 +355,26 @@ export function describeDuration(value: Value | undefined): string {
     if (value?.t === 'number') return `${value.v} ms`;
     if (value?.t === 'text' && value.parts.length === 1 && typeof value.parts[0] === 'string') return value.parts[0];
     return 'a while';
+}
+
+/** A plausible test value for an input of this shape. */
+export function sampleFor(shape: Shape, name = ''): unknown {
+    switch (shape.type) {
+        case 'string': return /email/i.test(name) ? 'ada@example.com' : /id$/i.test(name) ? 'id_123' : '';
+        case 'number': return 0;
+        case 'boolean': return false;
+        case 'array': return [];
+        case 'object': return Object.fromEntries(shape.fields.map(f => [f.name, sampleFor(f.shape, f.name)]));
+        default: return null;
+    }
+}
+
+/** What an event carries in a test run: the sample saved with the design, or one that fits its shape and says yes. */
+export function eventSample(samples: Record<string, string> | undefined, event: string, payload: Shape | undefined): unknown {
+    const saved = samples?.[event];
+    if (saved !== undefined) { try { const value = JSON.parse(saved); if (value !== null) return value; } catch { /* fall through */ } }
+    const yes = (shape: Shape): unknown => shape.type === 'boolean' ? true
+        : shape.type === 'object' ? Object.fromEntries(shape.fields.map(f => [f.name, yes(f.shape)]))
+        : sampleFor(shape);
+    return payload ? yes(payload) : null;
 }

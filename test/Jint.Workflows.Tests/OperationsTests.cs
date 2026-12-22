@@ -1,7 +1,3 @@
-using System.Net;
-using System.Net.Http;
-using Jint.Workflows;
-using Jint.Workflows.Fetch;
 using Microsoft.Extensions.Time.Testing;
 
 namespace Jint.Workflows.Tests;

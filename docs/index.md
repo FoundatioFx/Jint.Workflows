@@ -72,8 +72,8 @@ workflow.RegisterStepFunction("askLLM", async (args, ct) => await ai.CompleteAsy
 workflow.RegisterStepFunction("notifySlack", async (args, ct) => await slack.PostAsync((string)args[0]!, (string)args[1]!, ct));
 workflow.RegisterStepFunction("sendEmail", async (args, ct) => await email.SendAsync((string)args[0]!, (string)args[1]!, (string)args[2]!, ct));
 
-// Runs until the script waits for the review, then hands you the state.
-var result = await workflow.RunWorkflowAsync(script, "main", ticket);
+// Runs until the script waits for the review, then hands you the state. Property names reach the script as you write them here.
+var result = await workflow.RunWorkflowAsync(script, "main", new { customer = ticket.Email, message = ticket.Body });
 await db.SaveAsync(ticket.Id, result.State!.Serialize(), result.NextResumeAt);
 
 // Days later, in any process, when the reviewer clicks Approve:

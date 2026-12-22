@@ -38,9 +38,11 @@ internal static class HostJson
 
     internal static string Serialize(object? value, JsonSerializerOptions options)
     {
+        // A JsonValue's runtime type is private to System.Text.Json, so ask for the public one.
+        var type = value is JsonNode ? typeof(JsonNode) : value?.GetType() ?? typeof(object);
         try
         {
-            return JsonSerializer.Serialize(value, options.GetTypeInfo(value?.GetType() ?? typeof(object)));
+            return JsonSerializer.Serialize(value, options.GetTypeInfo(type));
         }
         catch (NotSupportedException ex) when (value is not null && !JsonSerializer.IsReflectionEnabledByDefault)
         {
@@ -51,11 +53,15 @@ internal static class HostJson
         }
     }
 
-    internal static Dictionary<string, object?> Event(string name, object? payload) =>
-        new() { ["name"] = name, ["payload"] = payload };
+    // Only the payload uses the host's options: a naming policy must not rename the engine's own keys.
+    internal static RawJson Event(string name, object? payload, JsonSerializerOptions options) =>
+        new($$"""{"name":{{Serialize(name, Default)}},"payload":{{Serialize(payload, options)}}}""");
 
-    internal static Dictionary<string, object?> Timeout() => new() { ["__timeout"] = true };
+    internal static RawJson Timeout() => new("""{"__timeout":true}""");
 }
+
+/// <summary>A resume value that is already JSON.</summary>
+internal sealed record RawJson(string Json);
 
 [JsonSerializable(typeof(object))]
 [JsonSerializable(typeof(object[]))]

@@ -1,4 +1,3 @@
-using System.Net.Http;
 using System.Text;
 
 namespace Jint.Workflows.Fetch;
@@ -197,14 +196,27 @@ internal static class FetchStep
         FetchRequest fetch,
         CancellationToken cancellationToken)
     {
-        using var linkedCts = builder.DefaultTimeout is not null
-            ? CancellationTokenSource.CreateLinkedTokenSource(cancellationToken)
-            : null;
-        if (linkedCts is not null && builder.DefaultTimeout is { } timeout)
+        // HttpClient.Timeout stops at the response headers, because the body is streamed. Apply it
+        // to the whole attempt, so a server that sends the body slowly can't hold the run.
+        var timeout = builder.DefaultTimeout ?? client.Timeout;
+        using var linkedCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        linkedCts.CancelAfter(timeout);
+        try
         {
-            linkedCts.CancelAfter(timeout);
+            return await SendAndReadAsync(builder, client, fetch, linkedCts.Token).ConfigureAwait(false);
         }
-        var effectiveCt = linkedCts?.Token ?? cancellationToken;
+        catch (OperationCanceledException ex) when (builder.DefaultTimeout is null && linkedCts.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
+        {
+            throw new TaskCanceledException($"fetch: the request was canceled after the HttpClient.Timeout of {timeout.TotalSeconds} seconds.", ex);
+        }
+    }
+
+    private static async Task<object?> SendAndReadAsync(
+        FetchBuilder builder,
+        HttpClient client,
+        FetchRequest fetch,
+        CancellationToken effectiveCt)
+    {
 
         var requestedUri = fetch.Uri;
         for (var hops = 0; ; hops++)
@@ -238,8 +250,6 @@ internal static class FetchStep
                 if (hops >= MaxRedirects)
                     throw new FetchBlockedException($"fetch: more than {MaxRedirects} redirects.");
                 var next = location.IsAbsoluteUri ? location : new Uri(finalUri, location);
-                if (next == finalUri)
-                    throw new FetchBlockedException($"fetch: '{finalUri}' redirects to itself.");
                 if (next.Scheme != Uri.UriSchemeHttp && next.Scheme != Uri.UriSchemeHttps)
                     throw new FetchBlockedException($"fetch: redirect to the unsupported '{next.Scheme}' scheme.");
                 if (!builder.IsHostAllowed(next))
@@ -254,6 +264,9 @@ internal static class FetchStep
                     body = null;
                     headers.Remove("content-type");
                 }
+                // A POST that redirects to its own page as a GET (post/redirect/get) is fine.
+                if (next == finalUri && method == fetch.Method)
+                    throw new FetchBlockedException($"fetch: '{finalUri}' redirects to itself.");
                 // Like browsers: credentials set by the script don't follow a redirect to another origin.
                 if (!string.Equals(next.GetLeftPart(UriPartial.Authority), finalUri.GetLeftPart(UriPartial.Authority), StringComparison.OrdinalIgnoreCase))
                 {
@@ -297,7 +310,8 @@ internal static class FetchStep
 
     private static async Task<string> ReadBodyAsync(HttpResponseMessage response, long maxBytes, CancellationToken cancellationToken)
     {
-        if (response.Content.Headers.ContentLength > maxBytes)
+        // A HEAD response has the length of the body it doesn't send.
+        if (response.Content.Headers.ContentLength > maxBytes && response.RequestMessage?.Method != HttpMethod.Head)
             throw TooLarge(maxBytes);
 
         await using var stream = await response.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);

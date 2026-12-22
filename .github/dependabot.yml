@@ -10,3 +10,10 @@ updates:
   directory: "/"
   schedule:
     interval: weekly
+
+- package-ecosystem: npm
+  directories:
+  - "/docs"
+  - "/playground/web"
+  schedule:
+    interval: weekly

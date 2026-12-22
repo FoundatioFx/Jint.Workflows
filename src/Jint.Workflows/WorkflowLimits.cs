@@ -22,9 +22,9 @@ public sealed class WorkflowLimits
     public int? MaxResultBytes { get; init; } = 4 * 1024 * 1024;
 
     /// <summary>
-    /// The largest serialized state, in UTF-8 bytes. A run that would suspend with a
-    /// larger state faults with <see cref="WorkflowLimitExceededException"/> instead;
-    /// the previous state is untouched. Default: 16 MiB.
+    /// The largest serialized state, in UTF-8 bytes. A run whose results go over it faults with
+    /// <see cref="WorkflowLimitExceededException"/> as soon as they do, even if it would have
+    /// finished without suspending; the previous state is untouched. Default: 16 MiB.
     /// </summary>
     public long? MaxStateBytes { get; init; } = 16 * 1024 * 1024;
 

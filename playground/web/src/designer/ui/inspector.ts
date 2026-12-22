@@ -1,13 +1,13 @@
 // The settings panel for the selected block: a plain form, with help text, the data picker on
 // every value, and what's wrong with the block at the top.
 import { isIdentifier, type Catalog } from '../catalog';
-import type { Block, Doc, Param, Shape, Value } from '../model';
-import { describeShape, pathsOf, type Variable } from '../scope';
+import { eventSample, languageOf, sampleFor, type Block, type Doc, type Param, type Shape, type Value } from '../model';
+import { describeShape, pathsOf, shapeOfValue, type Variable } from '../scope';
 import type { Problem } from '../validate';
 import { BUILT_IN, itemFor } from './blocks';
 import { h } from './dom';
 import { icon as iconEl } from './icons';
-import { conditionInput, durationInput, fieldsEditor, formulaInput, openPicker, sampleEditor, shapeSelect, textInput, valueInput, valueToCode, type FieldEnv } from './fields';
+import { caseParts, conditionInput, durationInput, fieldsEditor, formulaInput, openPicker, readCases, sampleEditor, shapeSelect, textInput, valueInput, valueToCode, type FieldEnv } from './fields';
 
 export interface InspectorContext {
     doc: Doc;
@@ -26,7 +26,7 @@ const section = (title: string, ...children: (Node | string | null | false | und
 
 const field = (label: string, control: Node, help?: string, problem?: Problem[] & { field?: string }) =>
     h('div', { class: `field ${problem?.length ? 'invalid' : ''}`, dataset: problem?.field ? { field: problem.field } : undefined },
-        h('label', { class: 'field-label' }, label),
+        label ? h('label', { class: 'field-label' }, label) : null,
         control,
         problem?.map(p => h('div', { class: 'field-error' }, p.message)),
         help ? h('div', { class: 'field-help' }, help) : null);
@@ -97,10 +97,10 @@ export function inspectBlock(block: Block, ctx: InspectorContext): HTMLElement {
                     h('option', { value: 'fail', selected: block.onTimeoutMode === 'fail' }, 'Stop the run with an error'));
                 mode.addEventListener('change', () => { block.onTimeoutMode = mode.value as 'branch'; block.received ??= []; block.onTimeout ??= []; c(true); });
                 timeout.append(field('Then', mode));
-                if (block.onTimeoutMode === 'value') timeout.append(field('Default value', valueInput({ value: block.timeoutValue, kind: 'any', label: 'Default value', env: ctx.env, onChange: v => { block.timeoutValue = v; c(); } })));
+                if (block.onTimeoutMode === 'value') timeout.append(field('Default value', valueInput({ value: block.timeoutValue, kind: 'any', label: 'Default value', env: ctx.env, onChange: v => { block.timeoutValue = v; c(); } }), undefined, byField('timeoutValue')));
             }
             body.append(timeout);
-            body.append(section('Testing', field('Sample event data', sampleEditor(block.payload ?? { type: 'any' }, sampleOf(ctx.doc, block.event, block.payload), 'Sample event data', v => {
+            body.append(section('Testing', field('Sample event data', sampleEditor(block.payload ?? { type: 'any' }, eventSample(ctx.doc.samples, block.event, block.payload), 'Sample event data', v => {
                 ctx.doc.samples = { ...ctx.doc.samples, [block.event]: JSON.stringify(v) };
                 c();
             }), 'Pre-filled when you send this event during a test run.')));
@@ -113,16 +113,16 @@ export function inspectBlock(block: Block, ctx: InspectorContext): HTMLElement {
             body.append(field('Choose by', valueInput({ value: block.subject, kind: 'any', label: 'Choose by', env: ctx.env, onChange: v => { block.subject = v ?? { t: 'ref', path: '' }; c(); } }), 'Each path below runs when this matches its value.', byField('subject')));
             const cases = h('div', { class: 'cases' });
             block.cases.forEach((cs, i) => {
+                const original = cs.values;
                 cases.append(h('div', { class: 'case-row' },
                     h('span', { class: 'case-index' }, `Path ${i + 1}`),
-                    textInput({ parts: [cs.values.map(v => v.t === 'text' ? v.parts.join('') : valueToCode(v)).join(', ')].filter(Boolean), env: ctx.env, label: `Values for path ${i + 1}`, placeholder: 'billing, refunds', onChange: parts => {
-                        const text = parts.map(p => typeof p === 'string' ? p : p.expr).join('');
-                        cs.values = text.split(',').map(s => s.trim()).filter(Boolean).map(s => /^-?\d+(\.\d+)?$/.test(s) ? { t: 'number', v: Number(s) } as Value : { t: 'text', parts: [s] } as Value);
+                    textInput({ parts: caseParts(cs.values), env: ctx.env, label: `Values for path ${i + 1}`, placeholder: 'billing, refunds', onChange: parts => {
+                        cs.values = readCases(parts, original, shapeOfValue(block.subject, ctx.env.scope).type);
                         c();
                     } }),
-                    h('button', { class: 'icon-button', type: 'button', title: 'Remove path', 'aria-label': `Remove path ${i + 1}`, onclick: () => { if (!cs.body.length || confirm('Remove this path and its steps?')) { block.cases.splice(i, 1); c(true); } } }, '✕')));
+                    h('button', { class: 'icon-button', type: 'button', title: 'Remove path', 'aria-label': `Remove path ${i + 1}`, onclick: () => { if (!cs.body.length || confirm('Remove this path and its steps?')) { block.cases.splice(i, 1); c(true); } } }, iconEl('x', 14))));
             });
-            body.append(section('Paths', cases, h('div', { class: 'field-help' }, 'Separate several values with commas. Anything else goes down Otherwise.'),
+            body.append(section('Paths', field('', cases, undefined, byField('cases')), h('div', { class: 'field-help' }, 'Separate several values with commas; put text that has a comma in "quotes". Anything else goes down Otherwise.'),
                 h('button', { class: 'link add-row', type: 'button', onclick: () => { block.cases.push({ id: `c${Date.now().toString(36)}`, values: [{ t: 'text', parts: [] }], body: [] }); c(true); } }, '+ Add a path')));
             break;
         }
@@ -140,7 +140,7 @@ export function inspectBlock(block: Block, ctx: InspectorContext): HTMLElement {
         case 'parallel':
             body.append(h('p', { class: 'muted' }, `Runs ${block.branches.length} branches at the same time and continues when all of them are done. Good for independent lookups.`));
             body.append(h('div', { class: 'branch-list' }, ...block.branches.map((br, i) => h('div', { class: 'case-row' }, h('span', null, `Branch ${i + 1}`), h('span', { class: 'muted' }, `${br.body.length} step${br.body.length === 1 ? '' : 's'}`),
-                block.branches.length > 1 ? h('button', { class: 'icon-button', type: 'button', title: 'Remove branch', 'aria-label': `Remove branch ${i + 1}`, onclick: () => { if (!br.body.length || confirm('Remove this branch and its steps?')) { block.branches.splice(i, 1); c(true); } } }, '✕') : null))),
+                block.branches.length > 1 ? h('button', { class: 'icon-button', type: 'button', title: 'Remove branch', 'aria-label': `Remove branch ${i + 1}`, onclick: () => { if (!br.body.length || confirm('Remove this branch and its steps?')) { block.branches.splice(i, 1); c(true); } } }, iconEl('x', 14)) : null))),
                 h('button', { class: 'link add-row', type: 'button', onclick: () => { block.branches.push({ id: `p${Date.now().toString(36)}`, body: [] }); c(true); } }, '+ Add a branch'));
             break;
         case 'try':
@@ -180,8 +180,8 @@ export function inspectBlock(block: Block, ctx: InspectorContext): HTMLElement {
             area.addEventListener('keydown', e => {
                 if (e.key === 'Tab') { e.preventDefault(); const s = area.selectionStart; area.value = area.value.slice(0, s) + '    ' + area.value.slice(area.selectionEnd); area.selectionStart = area.selectionEnd = s + 4; block.code = area.value; c(); }
             });
-            body.append(field('JavaScript', area, 'Runs as written. Values from earlier steps are available by name.'));
-            body.append(h('button', { class: 'link', type: 'button', onclick: (e: Event) => openPicker(e.currentTarget as HTMLElement, ctx.env, path => { const s = area.selectionStart; area.value = area.value.slice(0, s) + path + area.value.slice(area.selectionEnd); block.code = area.value; c(); area.focus(); }) }, '⚡ Insert data'));
+            body.append(field(languageOf(ctx.doc) === 'typescript' ? 'TypeScript' : 'JavaScript', area, 'Runs as written. Values from earlier steps are available by name.'));
+            body.append(h('button', { class: 'link', type: 'button', onclick: (e: Event) => openPicker(e.currentTarget as HTMLElement, ctx.env, path => { const s = area.selectionStart; area.value = area.value.slice(0, s) + path + area.value.slice(area.selectionEnd); block.code = area.value; c(); area.focus(); }) }, iconEl('zap', 13), ' Insert data'));
             break;
         }
     }
@@ -208,9 +208,9 @@ export function inspectBlock(block: Block, ctx: InspectorContext): HTMLElement {
 function fieldNames(block: Block): string[] {
     switch (block.kind) {
         case 'wait': return ['duration'];
-        case 'event': return ['event', 'saveAs', 'timeout'];
+        case 'event': return ['event', 'saveAs', 'timeout', 'timeoutValue'];
         case 'if': case 'while': return ['condition'];
-        case 'switch': return ['subject'];
+        case 'switch': return ['subject', 'cases'];
         case 'forEach': return ['list', 'item'];
         case 'repeat': return ['times', 'counter'];
         case 'try': return ['errorName'];
@@ -223,13 +223,6 @@ function fieldNames(block: Block): string[] {
 
 function shapeKind(shape: Shape) {
     return shape.type === 'number' ? 'number' as const : shape.type === 'boolean' ? 'boolean' as const : shape.type === 'array' ? 'list' as const : 'any' as const;
-}
-
-function sampleOf(doc: Doc, event: string, payload?: Shape): unknown {
-    const raw = doc.samples?.[event];
-    if (raw !== undefined) { try { return JSON.parse(raw); } catch { /* fall through */ } }
-    if (payload?.type === 'object') return Object.fromEntries(payload.fields.map(f => [f.name, f.shape.type === 'boolean' ? true : f.shape.type === 'number' ? 0 : '']));
-    return payload?.type === 'boolean' ? true : null;
 }
 
 function resultShape(shape: Shape): HTMLElement | null {
@@ -296,7 +289,7 @@ function resultInput(value: Value | undefined, env: FieldEnv, onChange: (v: Valu
                 key.addEventListener('input', () => { e.key = key.value.trim(); onChange(value); });
                 return h('div', { class: 'entry-row' }, key,
                     valueInput({ value: e.value, kind: 'any', label: e.key || 'Value', env, onChange: v => { e.value = v ?? { t: 'null' }; onChange(value); } }),
-                    h('button', { class: 'icon-button', type: 'button', title: 'Remove', 'aria-label': `Remove ${e.key}`, onclick: () => { entries.splice(i, 1); onChange(value); render(); } }, '✕'));
+                    h('button', { class: 'icon-button', type: 'button', title: 'Remove', 'aria-label': `Remove ${e.key}`, onclick: () => { entries.splice(i, 1); onChange(value); render(); } }, iconEl('x', 14)));
             }), h('button', { class: 'link add-row', type: 'button', onclick: () => { entries.push({ key: `value${entries.length + 1}`, value: { t: 'text', parts: [] } }); onChange(value); render(); } }, '+ Add a value'));
         };
         render();
@@ -327,10 +320,11 @@ export function inspectStart(doc: Doc, ctx: Omit<InspectorContext, 'remove' | 'd
         return section('Setup code', area, h('div', { class: 'field-help' }, 'Constants and helper functions from the code, kept as they are.'));
     })() : null;
 
+    const language = languageOf(doc) === 'typescript' ? 'TypeScript' : 'JavaScript';
     const panel = h('div', { class: `inspector ${ctx.readOnly ? 'read-only' : ''}`, style: '--accent: #22c55e' },
         h('header', { class: 'inspector-head' }, h('span', { class: 'inspector-icon' }, iconEl('play', 19)),
             h('div', null, h('h2', null, doc.mode === 'workflow' ? 'Workflow' : 'Script'),
-                h('p', null, doc.mode === 'workflow' ? 'Runs as durable JavaScript: it can wait for days, and resumes where it left off.' : 'Runs as TypeScript from start to finish and hands back a result.'))),
+                h('p', null, doc.mode === 'workflow' ? `Runs as durable ${language}: it can wait for days, and resumes where it left off.` : `Runs as ${language} from start to finish and hands back a result.`))),
         ctx.problems.length ? h('div', { class: 'problems' }, ...ctx.problems.map(p => h('div', { class: `problem ${p.severity}` }, '⚠ ', p.message))) : null,
         h('div', { class: 'inspector-body' },
             field('Name', name),
@@ -348,24 +342,13 @@ function paramEditor(p: Param, index: number, doc: Doc, ctx: Omit<InspectorConte
     name.addEventListener('input', () => { p.name = name.value.trim(); name.classList.toggle('bad', !isIdentifier(p.name)); c(); });
     const card = h('div', { class: 'param' },
         h('div', { class: 'field-row' }, name,
-            shapeSelect(p.shape, `Type of ${p.name}`, s => { p.shape = s; p.sample = defaultSample(s); c(true); }),
-            h('button', { class: 'icon-button', type: 'button', title: 'Remove input', 'aria-label': `Remove ${p.name}`, onclick: () => { doc.params.splice(index, 1); c(true); } }, '✕')),
+            shapeSelect(p.shape, `Type of ${p.name}`, s => { p.shape = s; p.sample = sampleFor(s); c(true); }),
+            h('button', { class: 'icon-button', type: 'button', title: 'Remove input', 'aria-label': `Remove ${p.name}`, onclick: () => { doc.params.splice(index, 1); c(true); } }, iconEl('x', 14))),
         p.shape.type === 'object' ? fieldsEditor(p.shape.fields, () => { c(); }) : null,
         p.shape.type === 'array' ? h('label', { class: 'list-of' }, 'List of ', shapeSelect(p.shape.of, 'Items', s => { (p.shape as { of: Shape }).of = s; c(true); })) : null,
         p.shape.type === 'array' && p.shape.of.type === 'object' ? fieldsEditor(p.shape.of.fields, () => c()) : null,
         h('div', { class: 'field' }, h('label', { class: 'field-label' }, 'Sample value for test runs'), sampleEditor(p.shape, p.sample, `Sample ${p.name}`, v => { p.sample = v; c(); })));
     return card;
-}
-
-function defaultSample(shape: Shape): unknown {
-    switch (shape.type) {
-        case 'string': return '';
-        case 'number': return 0;
-        case 'boolean': return false;
-        case 'array': return [];
-        case 'object': return Object.fromEntries(shape.fields.map(f => [f.name, defaultSample(f.shape)]));
-        default: return null;
-    }
 }
 
 export type { Variable };

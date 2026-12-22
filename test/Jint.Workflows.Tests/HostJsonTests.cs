@@ -50,6 +50,22 @@ public class HostJsonTests
         Assert.Equal("""{"poco":{"Title":"t","Tags":null},"expando":{"ok":true}}""", done.Value!.AsString());
     }
 
+    [Theory]
+    [InlineData("\"green\"")]
+    [InlineData("{\"approved\":true}")]
+    [InlineData("[1,2]")]
+    [InlineData("null")]
+    public void AJsonNodePayload_NeedsNoReflection(string json)
+    {
+        // A context without reflection behind it: what a trimmed or WebAssembly app has.
+        var workflow = new WorkflowEngine().EnableExternalEvents()
+            .UseJsonSerializerOptions(new JsonSerializerOptions { TypeInfoResolver = PocoContext.Default });
+        const string script = "async function main() { return JSON.stringify(await waitForEvent('go')); }";
+        var state = workflow.RunWorkflow(script, "main").State!;
+        var result = workflow.RaiseEvent(script, state, "go", System.Text.Json.Nodes.JsonNode.Parse(json));
+        Assert.Equal(json, result.Value!.AsString());
+    }
+
     [Fact]
     public async Task UseJsonSerializerOptions_AppliesTheHostsContextAndPolicy()
     {

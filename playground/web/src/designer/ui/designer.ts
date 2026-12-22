@@ -1,11 +1,11 @@
 // The designer component: toolbox, canvas and settings panel around one document. It knows
 // nothing about how scripts run; a host gives it a catalog and, for the run view, a trace.
 import type { Catalog } from '../catalog';
-import { childLists, cloneBlock, findBlock, locate, walk, type Block, type Doc } from '../model';
+import { childLists, cloneBlock, countInside, findBlock, locate, walk, type Block, type Doc } from '../model';
 import { scopeAt, useCatalog } from '../scope';
 import type { RunView } from '../trace';
 import { validate, type Problem } from '../validate';
-import { categoriesFor, paletteFor, type PaletteItem } from './blocks';
+import { categoriesFor, paletteFor, summarize, type PaletteItem } from './blocks';
 import { Canvas, type Slot } from './canvas';
 import { h, popover } from './dom';
 import type { FieldEnv } from './fields';
@@ -25,9 +25,14 @@ export interface DesignerOptions {
     runBubble?(id: string): HTMLElement | undefined;
     /** A value seen at this path in the last run, for the data picker. */
     sample?(path: string): string | undefined;
+    /** Tells the person something happened that the diagram doesn't show, like a copy. */
+    notify?(message: string): void;
 }
 
 const CLIPBOARD = 'jint-designer-clipboard';
+
+/** A version of the design to go back to. `opened`: opening another design is what lies between it and the next. */
+interface Version { json: string; opened: boolean }
 
 export class ScriptDesigner {
     readonly el: HTMLElement;
@@ -38,8 +43,8 @@ export class ScriptDesigner {
     private problemMap = new Map<string, Problem[]>();
     private numbers = new Map<string, number>();
     private collapsed = new Set<string>();
-    private history: string[] = [];
-    private future: string[] = [];
+    private history: Version[] = [];
+    private future: Version[] = [];
     private lastEdit = { key: '', at: 0 };
     private toolbox: HTMLElement;
     private side: HTMLElement;
@@ -83,6 +88,8 @@ export class ScriptDesigner {
         // Shortcuts work wherever the focus is, unless someone is typing.
         document.addEventListener('keydown', e => {
             const target = e.target as HTMLElement;
+            // Behind an open dialog, nothing changes.
+            if (document.querySelector('dialog[open]')) return;
             // Undo and redo work from anywhere on the page (a toolbar button, say), except inside a dialog.
             const history = (e.ctrlKey || e.metaKey) && ['z', 'y'].includes(e.key.toLowerCase()) && !target.closest('[role="dialog"]');
             if (target === document.body || this.el.contains(target) || history) this.keydown(e);
@@ -95,17 +102,31 @@ export class ScriptDesigner {
 
     // ---- Public API ----
 
-    getDoc() { return this.doc; }
+    getDoc() { this.flush(); return this.doc; }
 
-    setDoc(doc: Doc, options: { keepHistory?: boolean } = {}) {
-        if (options.keepHistory) this.snapshot('replace');
-        else { this.history = []; this.future = []; }
+    /** Finishes redrawing after typing, so the problems and the host's copy are up to date. */
+    flush() {
+        if (!this.redraw) return;
+        cancelAnimationFrame(this.redraw);
+        this.redraw = 0;
+        this.refresh();
+        this.options.onChange?.(this.doc);
+    }
+    private redraw = 0;
+
+    setDoc(doc: Doc, options: { history?: 'edit' | 'open' | 'clear' } = {}) {
+        // Typing not drawn yet belongs to the design being replaced.
+        cancelAnimationFrame(this.redraw);
+        this.redraw = 0;
+        const how = options.history ?? 'clear';
+        if (how === 'clear') { this.history = []; this.future = []; }
+        else this.snapshot('replace', how === 'open');
         const modeChanged = doc.mode !== this.doc.mode;
         this.doc = doc;
         this.collapsed.clear();
         if (this.selectedId && this.selectedId !== 'start' && !findBlock(doc.body, this.selectedId)) this.selectedId = undefined;
         this.refresh(true);
-        if (modeChanged || !options.keepHistory) this.renderToolbox();
+        if (modeChanged || how !== 'edit') this.renderToolbox();
     }
 
     get selected() { return this.selectedId; }
@@ -113,6 +134,7 @@ export class ScriptDesigner {
 
     select(id: string | undefined, options: { reveal?: boolean; focus?: boolean } = {}) {
         if (this.selectedId === id) { if (options.reveal && id) this.canvas.reveal(id); return; }
+        this.flush();
         this.selectedId = id;
         this.canvas.updateSelection();
         this.renderSide();
@@ -123,6 +145,7 @@ export class ScriptDesigner {
 
     /** Shows a run on the canvas: the cards become read-only and light up as the trace arrives. */
     showRun(view: RunView | undefined, phase: RunPhase) {
+        this.flush();
         const entering = !!view !== !!this.run;
         this.run = view ? { view, phase } : undefined;
         this.el.classList.toggle('running', !!view);
@@ -138,9 +161,10 @@ export class ScriptDesigner {
     }
 
     undo() {
+        this.flush();
         const prev = this.history.pop();
         if (!prev) return;
-        this.future.push(JSON.stringify(this.doc));
+        this.future.push({ json: JSON.stringify(this.doc), opened: prev.opened });
         const mode = this.doc.mode;
         this.doc = this.restore(prev);
         this.lastEdit = { key: '', at: 0 };
@@ -150,9 +174,10 @@ export class ScriptDesigner {
     }
 
     redo() {
+        this.flush();
         const next = this.future.pop();
         if (!next) return;
-        this.history.push(JSON.stringify(this.doc));
+        this.history.push({ json: JSON.stringify(this.doc), opened: next.opened });
         const mode = this.doc.mode;
         this.doc = this.restore(next);
         this.lastEdit = { key: '', at: 0 };
@@ -162,8 +187,10 @@ export class ScriptDesigner {
     }
 
     /** An earlier version of the design, keeping today's name and test values: undo is for the design. */
-    private restore(json: string): Doc {
+    private restore({ json, opened }: Version): Doc {
         const doc = JSON.parse(json) as Doc;
+        // On the other side of opening something it's another design, with its own name and values.
+        if (opened) return doc;
         doc.name = this.doc.name;
         doc.samples = this.doc.samples;
         for (const p of doc.params) {
@@ -179,7 +206,7 @@ export class ScriptDesigner {
     /** Adds a block after the selected one (or at the end) and selects it. */
     add(item: PaletteItem, slot?: Slot) {
         const block = item.create();
-        if (this.doc.mode === 'workflow' && block.kind === 'call' && block.saveAs) block.saveAs = this.uniqueName(block.saveAs);
+        if (block.kind === 'call' && block.saveAs) block.saveAs = this.uniqueName(block.saveAs);
         const target = slot ?? this.defaultSlot();
         this.edit(() => target.list.splice(target.index, 0, block), 'add');
         this.select(block.id, { reveal: true });
@@ -190,18 +217,19 @@ export class ScriptDesigner {
 
     /** Records an edit for undo, then redraws. */
     private edit(change: () => void, key = 'edit', structural = true) {
+        this.flush();
         this.snapshot(key);
         change();
         this.refresh(structural);
         this.options.onChange?.(this.doc);
     }
 
-    private snapshot(key: string) {
+    private snapshot(key: string, opened = false) {
         const now = Date.now();
         // Typing in one field makes one undo step, not one per key.
         if (key.startsWith('field:') && this.lastEdit.key === key && now - this.lastEdit.at < 1500) { this.lastEdit.at = now; return; }
         this.lastEdit = { key, at: now };
-        this.history.push(JSON.stringify(this.doc));
+        this.history.push({ json: JSON.stringify(this.doc), opened });
         if (this.history.length > 200) this.history.shift();
         this.future = [];
     }
@@ -244,7 +272,7 @@ export class ScriptDesigner {
         const at = locate(this.doc.body, id);
         if (!at) return;
         const block = at.list[at.index];
-        const inside = childLists(block).reduce((n, l) => n + l.blocks.length, 0);
+        const inside = countInside(block);
         if (inside > 0 && !confirm(`Delete this step and the ${inside} step${inside === 1 ? '' : 's'} inside it?`)) return;
         const next = at.list[at.index + 1] ?? at.list[at.index - 1];
         this.edit(() => at.list.splice(at.index, 1), 'remove');
@@ -311,12 +339,15 @@ export class ScriptDesigner {
     // ---- Menus ----
 
     private openAddMenu(slot: Slot, anchor: DOMRect) {
-        const close = popover(anchor, this.stepList(item => { close(); this.add(item, slot); }, true), { className: 'add-menu' });
+        const close = popover(anchor, this.stepList(item => { close(); this.add(item, slot); }, true, () => { close(); this.paste(slot); }), { className: 'add-menu', label: 'Add a step' });
     }
 
     /** The searchable list of steps, used by the toolbox and the "+" menu. */
-    private stepList(onPick: (item: PaletteItem) => void, autofocus: boolean): HTMLElement {
+    private stepList(onPick: (item: PaletteItem) => void, autofocus: boolean, onPaste?: () => void): HTMLElement {
         const items = paletteFor(this.options.catalog, this.doc.mode);
+        // The "+" menu also offers the step that was copied.
+        const copied = autofocus ? this.copied() : undefined;
+        const paste = copied ? h('button', { class: 'menu-item paste-step', onclick: () => onPaste?.() }, h('span', null, icon('clipboard')), `Paste “${summarize(copied, this.options.catalog).title}”`) : null;
         const search = h('input', { class: 'step-search', placeholder: 'Search steps…', 'aria-label': 'Search steps', type: 'search' });
         const list = h('div', { class: 'step-list', role: 'listbox' });
         let active = 0;
@@ -361,7 +392,7 @@ export class ScriptDesigner {
         });
         render();
         if (autofocus) setTimeout(() => search.focus());
-        return h('div', { class: 'steps' }, search, list);
+        return h('div', { class: 'steps' }, search, paste, list);
     }
 
     private renderToolbox() {
@@ -374,14 +405,14 @@ export class ScriptDesigner {
         if (!block) return;
         const at = locate(this.doc.body, id)!;
         const item = (glyph: IconName, label: string, fn: () => void, enabled = true, danger = false) =>
-            h('button', { class: `menu-item ${danger ? 'danger' : ''}`, disabled: !enabled, onclick: () => { close(); fn(); } }, h('span', null, icon(glyph)), label);
-        const menu = h('div', { class: 'menu' },
-            item('copy', 'Duplicate', () => this.duplicate(id)),
+            h('button', { class: `menu-item ${danger ? 'danger' : ''}`, role: 'menuitem', tabindex: -1, disabled: !enabled, onclick: () => { close(); fn(); } }, h('span', null, icon(glyph)), label);
+        const menu = h('div', { class: 'menu', role: 'menu', 'aria-label': 'Step actions' },
+            item('copy-plus', 'Duplicate', () => this.duplicate(id)),
             item('arrow-up', 'Move up', () => this.move(id, -1), at.index > 0),
             item('arrow-down', 'Move down', () => this.move(id, 1), at.index < at.list.length - 1),
             item('message-square', block.note ? 'Edit the note' : 'Add a note', () => { this.select(id); requestAnimationFrame(() => (this.side.querySelector('.note-input') as HTMLElement)?.focus()); }),
             childLists(block).length ? item('chevrons-up-down', this.collapsed.has(id) ? 'Show the steps inside' : 'Hide the steps inside', () => { this.collapsed.has(id) ? this.collapsed.delete(id) : this.collapsed.add(id); this.canvas.render(); }) : null,
-            item('clipboard-check', 'Copy', () => this.copy(id)),
+            item('copy', 'Copy', () => this.copy(id)),
             item('trash', 'Delete', () => this.remove(id), true, true));
         const close = popover(anchor, menu);
     }
@@ -389,15 +420,19 @@ export class ScriptDesigner {
     private copy(id: string) {
         const block = findBlock(this.doc.body, id);
         if (!block) return;
-        try { sessionStorage.setItem(CLIPBOARD, JSON.stringify(block)); } catch { /* private mode */ }
+        try { sessionStorage.setItem(CLIPBOARD, JSON.stringify(block)); } catch { return; /* private mode */ }
+        this.options.notify?.('Step copied. Press Ctrl+V to paste it after the selected step, or pick it from any +.');
     }
 
-    private paste() {
-        let block: Block | undefined;
-        try { const raw = sessionStorage.getItem(CLIPBOARD); if (raw) block = cloneBlock(JSON.parse(raw)); } catch { /* nothing to paste */ }
+    /** The step that was copied last, with fresh ids. */
+    private copied(): Block | undefined {
+        try { const raw = sessionStorage.getItem(CLIPBOARD); return raw ? cloneBlock(JSON.parse(raw)) : undefined; } catch { return undefined; }
+    }
+
+    private paste(slot = this.defaultSlot()) {
+        const block = this.copied();
         if (!block) return;
-        const slot = this.defaultSlot();
-        this.edit(() => slot.list.splice(slot.index, 0, block!), 'paste');
+        this.edit(() => slot.list.splice(slot.index, 0, block), 'paste');
         this.select(block.id, { reveal: true });
     }
 
@@ -418,7 +453,11 @@ export class ScriptDesigner {
         const readOnly = this.readOnlyMode;
         const changed = (structural = false) => {
             this.snapshotField(id ?? 'start');
-            this.refresh(structural);
+            // Typing redraws at most once a frame: on a big design a redraw takes longer than a key press.
+            if (!structural) { this.redraw ||= requestAnimationFrame(() => this.flush()); return; }
+            cancelAnimationFrame(this.redraw);
+            this.redraw = 0;
+            this.refresh(true);
             this.options.onChange?.(this.doc);
         };
         if (!id) {
@@ -442,7 +481,7 @@ export class ScriptDesigner {
         const now = Date.now();
         if (this.lastEdit.key === `field:${key}` && now - this.lastEdit.at < 1500) { this.lastEdit.at = now; return; }
         this.lastEdit = { key: `field:${key}`, at: now };
-        if (this.pending) this.history.push(this.pending);
+        if (this.pending) this.history.push({ json: this.pending, opened: false });
         if (this.history.length > 200) this.history.shift();
         this.future = [];
     }
@@ -482,8 +521,8 @@ export class ScriptDesigner {
                 h('section', { class: 'inspector-section tips' }, h('h3', null, 'Tips'),
                     h('ul', null,
                         h('li', null, 'Click ', h('b', null, '+'), ' between steps to add one there.'),
-                        h('li', null, 'In any text, press ', h('kbd', null, '{'), ' or ⚡ to use data from an earlier step.'),
-                        h('li', null, h('kbd', null, 'Del'), ' deletes, ', h('kbd', null, 'Ctrl Z'), ' undoes, ', h('kbd', null, '↑'), h('kbd', null, '↓'), ' move between steps.'),
+                        h('li', null, 'In any text, press ', h('kbd', null, '{'), ' or ', icon('zap', 13), ' to use data from an earlier step.'),
+                        h('li', null, h('kbd', null, 'Del'), ' deletes, ', h('kbd', null, 'Ctrl Z'), ' undoes, ', h('kbd', null, '↑'), h('kbd', null, '↓'), ' move between steps, ', h('kbd', null, 'Alt'), ' with them moves the step.'),
                         h('li', null, 'Open ', h('b', null, 'Code'), ' to see the script this builds. Edit it there and the diagram follows.')))));
     }
 
@@ -504,7 +543,7 @@ export class ScriptDesigner {
         if (mod && e.key.toLowerCase() === 'z' && editable) { e.preventDefault(); e.shiftKey ? this.redo() : this.undo(); return; }
         if (mod && e.key.toLowerCase() === 'y' && editable) { e.preventDefault(); this.redo(); return; }
         const id = this.selectedId;
-        if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && !mod) {
+        if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && !mod && !e.altKey) {
             const order = this.order();
             const i = id ? order.indexOf(id) : -1;
             const next = order[Math.max(0, Math.min(order.length - 1, i + (e.key === 'ArrowDown' ? 1 : -1)))];
@@ -518,8 +557,8 @@ export class ScriptDesigner {
         if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); this.remove(id); }
         else if (mod && e.key.toLowerCase() === 'd') { e.preventDefault(); this.duplicate(id); }
         else if (mod && e.key.toLowerCase() === 'c') { this.copy(id); }
-        else if (e.altKey && e.key === 'ArrowUp') this.move(id, -1);
-        else if (e.altKey && e.key === 'ArrowDown') this.move(id, 1);
+        else if (e.altKey && e.key === 'ArrowUp') { e.preventDefault(); this.move(id, -1); }
+        else if (e.altKey && e.key === 'ArrowDown') { e.preventDefault(); this.move(id, 1); }
     }
 }
 

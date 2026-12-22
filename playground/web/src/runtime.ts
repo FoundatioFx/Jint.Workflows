@@ -14,7 +14,10 @@ export type Response = {
 };
 export type Request = {
     action: 'start' | 'resume' | 'event' | 'timeout' | 'replay'; script: string; entryPoint?: string; argsJson?: string; stateJson?: string;
-    nowMs: number; eventName?: string; payloadJson?: string; trace?: boolean; stepDelayScale?: number;
+    nowMs: number; eventName?: string; payloadJson?: string;
+    /** Which of the things it waits for to resume or time out. */
+    suspensionId?: number;
+    trace?: boolean; stepDelayScale?: number;
 };
 
 declare const __BUILD_ID__: string;
@@ -25,6 +28,8 @@ export class Runtime {
     private nextId = 1;
     private waiting = new Map<number, { resolve: (r: Response) => void; onTrace?: (e: TraceEvent) => void }>();
     ready!: Promise<{ workflows: string; jint: string }>;
+    private settleReady: ((ready: Promise<{ workflows: string; jint: string }>) => void) | undefined;
+    private cancelled = 0;
 
     constructor() { this.start(); }
 
@@ -34,7 +39,9 @@ export class Runtime {
         this.waiting.clear();
         const worker = new Worker(`${import.meta.env.BASE_URL}worker.js?v=${encodeURIComponent(__BUILD_ID__)}`, { type: 'module' });
         this.worker = worker;
+        const settlePrevious = this.settleReady;
         this.ready = new Promise((resolve, reject) => {
+            this.settleReady = resolve;
             worker.onmessage = ({ data }) => {
                 if (data.type === 'ready') resolve(data.versions);
                 else if (data.type === 'fatal') reject(new Error(data.message));
@@ -48,17 +55,29 @@ export class Runtime {
             worker.onerror = e => reject(new Error(e.message || 'The .NET runtime failed to start'));
         });
         this.ready.catch(() => { /* reported by whoever awaits it */ });
+        // A worker replaced while it was still loading: whoever waits for it waits for this one.
+        settlePrevious?.(this.ready);
+    }
+
+    /** Stops what's running, so the next activation doesn't queue behind it. */
+    cancel() {
+        this.cancelled++;
+        if (this.waiting.size) this.start();
     }
 
     async activate(request: Request, onTrace?: (e: TraceEvent) => void): Promise<Response> {
-        await this.ready;
+        const cancelled = this.cancelled;
+        try { await this.ready; } catch { return failure('RuntimeError', "The .NET runtime couldn't start in this browser. Check your connection and reload the page to try again."); }
+        if (cancelled !== this.cancelled) return failure('Cancelled', 'The run was stopped.');
         const id = this.nextId++;
+        // Slow motion spends most of its time on purpose.
+        const limit = TIMEOUT_MS * Math.max(1, request.stepDelayScale ?? 1);
         return new Promise(resolve => {
             const timer = setTimeout(() => {
                 this.waiting.delete(id);
                 this.start();
-                resolve(failure('Timeout', `Stopped after ${TIMEOUT_MS / 1000} seconds. The runtime was restarted.`));
-            }, TIMEOUT_MS);
+                resolve(failure('Timeout', `Stopped after ${limit / 1000} seconds. The runtime was restarted.`));
+            }, limit);
             this.waiting.set(id, { resolve: r => { clearTimeout(timer); resolve(r); }, onTrace });
             this.worker!.postMessage({ type: 'activate', id, request: { entryPoint: 'main', ...request } });
         });

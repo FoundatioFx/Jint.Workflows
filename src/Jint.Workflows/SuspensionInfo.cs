@@ -51,7 +51,7 @@ public sealed class SuspensionInfo
 
     /// <summary>
     /// True when this suspension is a step retry (from <see cref="RetryableStepException"/>).
-    /// Resuming it re-runs the step; any resume value is ignored.
+    /// Resuming it re-runs the step; it doesn't take a resume value.
     /// </summary>
     public bool IsRetry { get; }
 

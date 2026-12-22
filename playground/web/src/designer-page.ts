@@ -10,7 +10,7 @@ import workflowTypes from './workflow.d.ts?raw';
 import './designer/designer.css';
 import { playgroundCatalog } from './designer/catalog';
 import { generate, type BlockRange } from './designer/codegen';
-import { describeDuration, emptyDoc, findBlock, languageOf, walk, type Block, type Doc, type Language, type Mode } from './designer/model';
+import { describeDuration, emptyDoc, eventSample, findBlock, languageOf, walk, type Block, type Doc, type Language, type Mode, type Shape } from './designer/model';
 import { parseCode, ParseError } from './designer/parse';
 import { RunSession, type CompiledScript } from './designer/run-session';
 import { StripError, stripTypes } from './designer/strip-types';
@@ -21,7 +21,7 @@ import { debounce, h, plural, popover } from './designer/ui/dom';
 import { sampleEditor } from './designer/ui/fields';
 import { ScriptDesigner } from './designer/ui/designer';
 import { icon } from './designer/ui/icons';
-import { decodeShare, encodeShare, Runtime } from './runtime';
+import { decodeShare, encodeShare, Runtime, type Suspension } from './runtime';
 
 const catalog = playgroundCatalog;
 const STORAGE = 'jint-designer-v1';
@@ -85,9 +85,11 @@ const undoButton = h('button', { class: 'icon-text', title: 'Undo (Ctrl+Z)', 'ar
 const redoButton = h('button', { class: 'icon-text', title: 'Redo (Ctrl+Shift+Z)', 'aria-label': 'Redo', onclick: () => designer.redo() }, icon('redo-2'));
 const codeButton = h('button', { class: 'toggle', 'aria-pressed': 'false', title: 'Show the code this builds', onclick: () => toggleCode() }, icon('braces'), 'Code');
 const problemsButton = h('button', { class: 'problems-pill', title: 'Things to fix', onclick: () => designer.select(undefined) });
-const runButton = h('button', { class: 'primary run-button', disabled: true, onclick: () => openRunDialog() }, icon('play', 15), 'Run');
+const runButton = h('button', { class: 'primary run-button', disabled: true, title: 'Starting .NET…', onclick: () => openRunDialog() }, icon('play', 15), 'Run');
 const stopButton = h('button', { class: 'stop-button', hidden: true, onclick: () => stopRun() }, icon('pencil'), 'Back to editing');
 const statusLine = h('span', { class: 'status-line', role: 'status' });
+/** Says how a run is going to screen readers. The visible pill is redrawn all the time, which they don't pick up. */
+const runAnnouncer = h('div', { class: 'sr-only', role: 'status' });
 const versions = h('span', { class: 'versions' }, 'Starting .NET…');
 
 const header = h('header', { class: 'app-header' },
@@ -101,7 +103,8 @@ const header = h('header', { class: 'app-header' },
         h('button', { onclick: () => void share(), title: 'Copy a link to this design' }, icon('share-2'), 'Share'),
         h('button', { class: 'icon-text', title: 'Light or dark', 'aria-label': 'Switch light or dark', onclick: () => setTheme(!isDark()) }, icon('sun-moon')),
         h('a', { class: 'button-link', href: '../', title: 'Open this code in the playground', onclick: (e: Event) => { e.preventDefault(); void openInPlayground(); } }, 'Playground'),
-        problemsButton, stopButton, runButton));
+        problemsButton),
+    h('div', { class: 'header-run' }, stopButton, runButton));
 
 const codeHost = h('div', { class: 'code-editor' });
 const codeNote = h('span', { class: 'code-note' });
@@ -122,21 +125,22 @@ const designer = new ScriptDesigner({
     runPanel: id => runPanel(id),
     runBubble: id => runBubble(id),
     sample: path => samplePreview(path),
+    notify: message => toast(message, true),
 });
 
 const footer = h('footer', { class: 'app-footer' }, statusLine, h('span', { class: 'spacer' }), versions);
-app.replaceChildren(header, h('main', { class: 'app-main' }, designer.el, resizer, codeDrawer), footer);
+app.replaceChildren(header, h('main', { class: 'app-main' }, designer.el, resizer, codeDrawer), footer, runAnnouncer);
 
 titleInput.addEventListener('input', () => { doc.name = titleInput.value; save(); });
 
 // ---- Code view ----
 
-const models: Record<Language, monaco.editor.ITextModel> = {
-    javascript: monaco.editor.createModel('', 'javascript', monaco.Uri.parse('file:///designer/main.js')),
-    typescript: monaco.editor.createModel('', 'typescript', monaco.Uri.parse('file:///designer/main.ts')),
+const models: Partial<Record<Language, monaco.editor.ITextModel>> = {};
+/** The code view's model for the document's language. Made when the code is first shown: a model starts the language service, which is big. */
+const codeModel = () => {
+    const language = languageOf(doc);
+    return models[language] ??= monaco.editor.createModel('', language, monaco.Uri.parse(`file:///designer/main.${language === 'typescript' ? 'ts' : 'js'}`));
 };
-/** The code view's model for the document's language. */
-const codeModel = () => models[languageOf(doc)];
 let editor: monaco.editor.IStandaloneCodeEditor | undefined;
 let settingCode = false;
 let decorations: monaco.editor.IEditorDecorationsCollection | undefined;
@@ -167,17 +171,19 @@ function ensureEditor() {
 }
 
 function showCode() {
+    if (!editor) return;
     const model = codeModel();
     settingCode = true;
     // Both files are global scripts to the type checker: the other one would clash with this `main`.
     for (const other of Object.values(models)) if (other !== model && other.getValue()) other.setValue('');
     if (model.getValue() !== current.code) model.setValue(current.code);
     settingCode = false;
-    if (editor && editor.getModel() !== model) editor.setModel(model);
+    if (editor.getModel() !== model) editor.setModel(model);
     highlightCode(designer.selected);
 }
 
 function toggleCode(open = codeDrawer.hidden) {
+    if (open) designer.flush();
     codeDrawer.hidden = !open;
     resizer.hidden = !open;
     codeButton.setAttribute('aria-pressed', String(open));
@@ -195,7 +201,7 @@ const codeEdited = debounce(() => {
         doc = parsed.doc;
         current = { code: text, ranges: parsed.ranges, mainStart: parsed.mainStart };
         codeSource = 'code';
-        designer.setDoc(doc, { keepHistory: true });
+        designer.setDoc(doc, { history: 'edit' });
         monaco.editor.setModelMarkers(codeModel(), 'designer', []);
         let custom = 0;
         walk(doc.body, b => { if (b.kind === 'code') custom++; });
@@ -243,13 +249,23 @@ function paintCodeRun() {
 
 // ---- Editing ----
 
-function afterEdit() {
+/** The diagram is what counts now: forget an unread or broken edit in the code view, and what it said about it. */
+function codeFromDesigner() {
+    codeEdited.cancel();
     codeSource = 'designer';
     codeError = undefined;
     codePending = false;
-    current = compile(doc);
-    if (editor && !editor.hasTextFocus()) showCode();
     codeNote.textContent = '';
+    codeNote.className = 'code-note';
+    for (const model of Object.values(models)) monaco.editor.setModelMarkers(model, 'designer', []);
+    current = compile(doc);
+}
+
+function afterEdit() {
+    // The button in the message undoes the last change, which is about to be another one.
+    if (toastAction) toastEl.hidden = true;
+    codeFromDesigner();
+    if (editor && !editor.hasTextFocus()) showCode();
     save();
     updateHeader();
 }
@@ -264,18 +280,29 @@ function updateHeader() {
     const errors = designer.allProblems.filter(p => p.severity === 'error').length;
     problemsButton.hidden = !errors || !!session;
     problemsButton.textContent = `⚠ ${plural(errors, 'thing')} to fix`;
+    runButton.title = runtimeReady ? '' : runButton.title;
     runButton.disabled = !runtimeReady || !!session?.busy;
     runButton.hidden = !!session;
     stopButton.hidden = !session;
     document.title = `${doc.name || 'Untitled'} · Script Designer`;
 }
 
-function setDoc(next: Doc, keepHistory = false, fit = true) {
+/** Opens another design. The one it replaces is an undo away: it's the only copy. */
+function openDoc(next: Doc, message?: string) {
+    designer.flush();
+    if (codePending) codeEdited.flush();
+    // On a first visit there's nothing of yours to bring back.
+    const replaced = loadSaved() || designer.canUndo ? doc.name || 'Untitled' : undefined;
+    setDoc(next, replaced === undefined ? 'clear' : 'open');
+    if (replaced === undefined) { if (message) toast(message, true); return; }
+    toast(message ?? `Opened “${next.name || 'Untitled'}”`, true, { label: `Bring back “${replaced}”`, run: () => designer.undo() });
+}
+
+function setDoc(next: Doc, history: 'edit' | 'open' | 'clear', fit = true) {
     stopRun();
     doc = next;
-    codeSource = 'designer';
-    current = compile(doc);
-    designer.setDoc(doc, { keepHistory });
+    codeFromDesigner();
+    designer.setDoc(doc, { history });
     lastRun = undefined;
     showCode();
     save();
@@ -304,16 +331,17 @@ function openKindMenu() {
             h('div', { class: 'kind-heading' }, 'Language'),
             option('JavaScript', 'Types go in JSDoc comments.', language === 'javascript', () => changeKind({ language: 'javascript' })),
             option('TypeScript', 'Typed inputs and data. The types are removed before it runs.', language === 'typescript', () => changeKind({ language: 'typescript' }))));
-    const close = popover(modeBadge, content, { className: 'kind-popover' });
+    const close = popover(modeBadge, content, { className: 'kind-popover', label: 'Kind and language' });
     content.querySelector<HTMLElement>('.kind-option.selected')?.focus();
 }
 
 /** Switches between workflow and script, or JavaScript and TypeScript. The diagram stays; the code is written again. Undo puts it back. */
 function changeKind(next: { mode?: Mode; language?: Language }) {
+    designer.flush();
     if (codePending) codeEdited.flush();
     if (codeError) { toast(`Fix the code first: ${codeError}`); return; }
     const before = designer.allProblems.filter(p => p.severity === 'error').length;
-    setDoc({ ...structuredClone(doc), language: languageOf(doc), ...next }, true, false);
+    setDoc({ ...structuredClone(doc), language: languageOf(doc), ...next }, 'edit', false);
     const after = designer.allProblems.filter(p => p.severity === 'error').length;
     const what = next.mode ? (next.mode === 'workflow' ? 'a workflow' : 'a script') : (next.language === 'typescript' ? 'TypeScript' : 'JavaScript');
     toast(after > before ? `Now ${what}. ${plural(after - before, 'step')} to fix: see the red cards.` : `Now ${what}. Undo switches it back.`, after <= before);
@@ -332,6 +360,7 @@ function compiledScript(): CompiledScript | string {
 }
 
 function openRunDialog() {
+    designer.flush();
     if (codePending) codeEdited.flush();
     if (codeError) { toast(`Fix the code first: ${codeError}`); return; }
     const errors = designer.allProblems.filter(p => p.severity === 'error');
@@ -339,14 +368,16 @@ function openRunDialog() {
     const speedSelect = h('select', { 'aria-label': 'Speed' },
         ...[[0.5, 'Fast'], [2, 'Normal'], [5, 'Slow motion']].map(([v, l]) => h('option', { value: String(v), selected: speed === v }, String(l))));
     const auto = h('input', { type: 'checkbox', checked: autoAdvance });
-    const start = h('button', { class: 'primary', onclick: () => { close(); speed = Number(speedSelect.value); autoAdvance = auto.checked; localStorage.setItem(`${STORAGE}:speed`, String(speed)); localStorage.setItem(`${STORAGE}:auto`, autoAdvance ? 'on' : 'off'); void startRun(args); } }, '▶ Start the run');
+    const start = h('button', { class: 'primary', onclick: () => { close(); speed = Number(speedSelect.value); autoAdvance = auto.checked; localStorage.setItem(`${STORAGE}:speed`, String(speed)); localStorage.setItem(`${STORAGE}:auto`, autoAdvance ? 'on' : 'off'); void startRun(args); } }, icon('play', 14), ' Start the run');
+    // JSON that isn't valid yet can't be sent: say so instead of running with the value from before.
+    const invalid = new Set<number>();
     const body = h('div', { class: 'run-dialog' },
         h('h2', null, 'Try it out'),
         h('p', { class: 'muted' }, doc.mode === 'workflow'
             ? 'The run happens in your browser with pretend steps: no real emails or charges. Waits and events pause it, and you decide what happens next.'
             : 'The script runs in your browser with pretend steps and shows you each step it takes.'),
         errors.length ? h('div', { class: 'problem error' }, `⚠ ${plural(errors.length, 'thing')} to fix first. It may fail where they are.`) : null,
-        doc.params.length ? h('div', { class: 'run-inputs' }, h('h3', null, 'Inputs'), ...doc.params.map((p, i) => h('div', { class: 'field' }, h('label', { class: 'field-label' }, p.name), sampleEditor(p.shape, args[i], p.name, v => { args[i] = v; p.sample = v; save(); }))))
+        doc.params.length ? h('div', { class: 'run-inputs' }, h('h3', null, 'Inputs'), ...doc.params.map((p, i) => h('div', { class: 'field' }, h('label', { class: 'field-label' }, p.name), sampleEditor(p.shape, args[i], p.name, v => { args[i] = v; p.sample = v; save(); }, ok => { if (ok) invalid.delete(i); else invalid.add(i); start.disabled = invalid.size > 0; }))))
             : h('p', { class: 'muted' }, 'It takes no inputs.'),
         h('div', { class: 'run-options' },
             h('label', null, 'Speed ', speedSelect),
@@ -354,7 +385,7 @@ function openRunDialog() {
         h('div', { class: 'dialog-actions' }, h('button', { onclick: () => close() }, 'Cancel'), start),
         doc.mode === 'workflow' ? savedRun(() => close()) : null);
     const close = modal(body);
-    setTimeout(() => start.focus());
+    start.focus();
 }
 
 /** Paste a state a run saved (Copy saved state, or your host's database) to see where it is and carry on. */
@@ -405,6 +436,8 @@ function stopRun() {
     autoCountdown = undefined;
     if (!session) return;
     session.stop();
+    // Don't leave the old run going: the next one would wait behind it.
+    if (session.busy) runtime.cancel();
     session = undefined;
     lockCode(false);
     codeNote.textContent = '';
@@ -418,6 +451,8 @@ function sessionChanged(s: RunSession) {
     if (s !== session) return;
     if (!s.busy) collectSamples(s);
     designer.showRun(s.view, s.busy ? 'running' : s.phase);
+    const said = s.busy ? 'Running' : statusText(s);
+    if (runAnnouncer.textContent !== said) runAnnouncer.textContent = said;
     paintCodeRun();
     updateHeader();
     if (!s.busy) {
@@ -434,8 +469,7 @@ function scheduleAuto(s: RunSession) {
     clearTimeout(autoTimer);
     autoCountdown = undefined;
     if (!autoAdvance || s.phase !== 'suspended') return;
-    const timer = s.suspensions.find(x => x.kind !== 'event');
-    if (!timer && !s.continued) return;
+    if (!s.nextTimer && !s.continued) return;
     if (s.continued && s.runNumber >= 3) return;
     const delay = 2200;
     autoCountdown = { until: Date.now() + delay, blockId: s.view.current };
@@ -474,13 +508,17 @@ function samplePreview(path: string): string | undefined {
 
 const formatTime = (ms: number) => new Date(ms).toLocaleString(undefined, { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
 
+function statusText(s: RunSession): string {
+    const waitingOn = s.suspensions.map(x => x.kind === 'event' ? `“${x.eventNames?.join(' or ')}”` : x.kind === 'retry' ? `a retry of ${x.name}` : x.kind === 'sleep' ? 'a timer' : x.name);
+    return s.phase === 'completed' ? 'Finished'
+        : s.phase === 'faulted' ? (s.last?.status === 'Error' ? 'Couldn\'t run' : 'Failed')
+        : s.continued ? 'Ready for the next run'
+        : s.ready ? 'Ready to carry on'
+        : `Waiting for ${waitingOn.join(', ')}`;
+}
+
 function statusPill(s: RunSession): HTMLElement {
-    const waitingOn = s.suspensions.map(x => x.kind === 'event' ? `“${x.eventNames?.join(' or ')}”` : x.kind === 'retry' ? `a retry of ${x.name}` : 'a timer');
-    const [cls, text] = s.busy ? ['running', 'Running…']
-        : s.phase === 'completed' ? ['completed', 'Finished']
-        : s.phase === 'faulted' ? ['faulted', s.last?.status === 'Error' ? 'Couldn\'t run' : 'Failed']
-        : s.continued ? ['suspended', 'Ready for the next run']
-        : ['suspended', `Waiting for ${waitingOn.join(', ')}`];
+    const [cls, text] = s.busy ? ['running', 'Running…'] : [s.phase, statusText(s)];
     return h('span', { class: `status-pill ${cls}` }, cls === 'running' ? h('span', { class: 'spinner' }) : null, text);
 }
 
@@ -495,7 +533,48 @@ function runPanel(selected: string | undefined): HTMLElement {
             h('button', { onclick: () => openRunDialog() }, icon('refresh-cw'), 'Run again'),
             s.state && s.phase === 'suspended' && !s.busy ? h('button', { title: 'The JSON your host would store. Paste it into Run → Pick up a saved run.', onclick: () => copy(s.state!, 'Saved state copied') }, icon('copy'), 'Copy saved state') : null));
     const content = block ? stepDetails(s, block) : selected === 'start' ? startDetails(s) : timeline(s);
-    return h('div', { class: 'run-panel' }, head, content);
+    return h('div', { class: 'run-panel' }, head, panelActions(s), content);
+}
+
+/** What to do next when no card on the diagram offers it: waits made in custom code, waits in hidden steps, and the next run. */
+function panelActions(s: RunSession): HTMLElement | null {
+    if (s.busy || s.phase !== 'suspended') return null;
+    if (s.ready) {
+        return h('div', { class: 'run-waiting' }, h('strong', null, s.continued ? 'A fresh run is ready' : 'Nothing to wait for'),
+            h('p', { class: 'muted' }, s.continued ? 'It starts with an empty history. Your host would start it right away.' : 'Your host only has to resume it.'),
+            h('div', { class: 'bubble-actions' }, h('button', { class: 'primary', onclick: () => { clearTimeout(autoTimer); void s.skipAhead(); } }, s.continued ? 'Start the next run' : 'Carry on')));
+    }
+    const offered = new Set<Suspension>();
+    walk(s.body, b => { if (s.view.blocks.get(b.id)?.status === 'waiting' && designer.canvas.shows(b.id)) { const x = s.suspensionFor(b); if (x) offered.add(x); } });
+    const rest = s.suspensions.filter(x => !offered.has(x));
+    if (!rest.length) return null;
+    return h('div', { class: 'run-waiting' }, ...rest.map(x => {
+        const when = dueText(s, x);
+        if (x.kind === 'event') {
+            const names = x.eventNames ?? [];
+            return h('div', { class: 'run-wait' }, h('strong', null, `Waiting for “${names.join('” or “')}”`), when ? h('p', { class: 'muted' }, `It gives up ${when}.`) : null, ...eventForm(s, x, names, undefined));
+        }
+        return h('div', { class: 'run-wait' }, h('strong', null, x.kind === 'retry' ? `${x.name} failed, trying again ${when}` : x.kind === 'sleep' ? `A timer, due ${when}` : `Waiting for ${x.name}`),
+            h('div', { class: 'bubble-actions' }, h('button', { class: 'primary', onclick: () => { clearTimeout(autoTimer); void s.skipAhead(x); } }, x.kind === 'retry' ? 'Retry now' : x.kind === 'sleep' ? 'Skip ahead' : 'Resume it')));
+    }));
+}
+
+function dueText(s: RunSession, x: Suspension) {
+    if (x.resumeAtMs === undefined) return '';
+    const due = x.resumeAtMs - s.clock;
+    return due <= 0 ? 'now' : `in ${spanText(due)}`;
+}
+
+/** Fill in an event and send it, or let its wait time out. */
+function eventForm(s: RunSession, x: Suspension, names: string[], shape: Shape | undefined): HTMLElement[] {
+    let name = names[0] ?? '';
+    let payload = eventSample({ ...s.compiled.doc.samples, ...doc.samples }, name, shape);
+    const send = h('button', { class: 'primary', onclick: () => void s.raise(name, JSON.stringify(payload ?? null)) }, 'Send it');
+    const editor = () => sampleEditor(shape ?? { type: 'any' }, payload, 'Event data', v => { payload = v; doc.samples = { ...doc.samples, [name]: JSON.stringify(v) }; save(); }, ok => { send.disabled = !ok; });
+    const form = h('div', { class: 'bubble-form' }, editor());
+    const pick = names.length > 1 ? h('select', { 'aria-label': 'Event to send' }, ...names.map(n => h('option', { value: n }, n))) : null;
+    pick?.addEventListener('change', () => { name = pick.value; payload = eventSample({ ...s.compiled.doc.samples, ...doc.samples }, name, shape); send.disabled = false; form.replaceChildren(editor()); });
+    return [...(pick ? [pick] : []), form, h('div', { class: 'bubble-actions' }, send, x.resumeAtMs !== undefined ? h('button', { onclick: () => void s.timeOut(x) }, 'Let it time out') : null)];
 }
 
 function startDetails(s: RunSession): HTMLElement {
@@ -631,19 +710,12 @@ function runBubble(id: string): HTMLElement | undefined {
     if (!susp) return undefined;
     const countdown = autoCountdown && autoCountdown.blockId === id ? h('div', { class: 'countdown' }, h('span', { class: 'countdown-bar', style: `animation-duration: ${Math.max(0, autoCountdown.until - Date.now())}ms` }), 'Skipping ahead…',
         h('button', { class: 'link', onclick: () => { clearTimeout(autoTimer); autoCountdown = undefined; designer.showRun(s.view, s.phase); } }, 'Wait')) : null;
-    const due = susp.resumeAtMs !== undefined ? susp.resumeAtMs - s.clock : undefined;
-    const when = due !== undefined ? (due <= 0 ? 'now' : `in ${spanText(due)}`) : '';
+    const when = dueText(s, susp);
     if (block.kind === 'event') {
-        const payloadShape = block.payload ?? { type: 'any' as const };
-        let payload: unknown = (() => { try { return JSON.parse(s.compiled.doc.samples?.[block.event] ?? doc.samples?.[block.event] ?? 'null'); } catch { return null; } })();
-        if (payload === null && payloadShape.type === 'object') payload = Object.fromEntries(payloadShape.fields.map(f => [f.name, f.shape.type === 'boolean' ? true : '']));
         return h('div', { class: 'bubble waiting' },
             h('strong', null, `Waiting for “${block.event}”`),
             h('p', { class: 'muted' }, block.timeout ? `It gives up ${when} (${describeDuration(block.timeout)} after it started waiting).` : 'It waits as long as it takes.'),
-            h('div', { class: 'bubble-form' }, sampleEditor(payloadShape, payload, 'Event data', v => { payload = v; doc.samples = { ...doc.samples, [block.event]: JSON.stringify(v) }; save(); })),
-            h('div', { class: 'bubble-actions' },
-                h('button', { class: 'primary', onclick: () => void s.raise(block.event, JSON.stringify(payload ?? null)) }, 'Send it'),
-                block.timeout ? h('button', { onclick: () => void s.timeOut(susp) }, 'Let it time out') : null));
+            ...eventForm(s, susp, [block.event], block.payload));
     }
     if (block.kind === 'wait') {
         return h('div', { class: 'bubble waiting' }, h('strong', null, `Waiting ${describeDuration(block.duration)}`),
@@ -665,9 +737,9 @@ function spanText(ms: number) {
 
 function openGallery() {
     let language = galleryLanguage;
-    const card = (t: Template) => h('button', { class: 'template-card', onclick: () => { close(); setDoc({ ...t.doc(), language }); toast(`Opened “${t.name}”`, true); } },
+    const card = (t: Template) => h('button', { class: 'template-card', onclick: () => { close(); openDoc({ ...t.doc(), language }); } },
         h('span', { class: 'template-icon' }, icon(t.icon, 20)), h('strong', null, t.name), h('span', { class: 'muted' }, t.description));
-    const blank = (mode: Mode) => h('button', { class: 'template-card blank', onclick: () => { close(); setDoc(emptyDoc(mode, language)); } },
+    const blank = (mode: Mode) => h('button', { class: 'template-card blank', onclick: () => { close(); openDoc(emptyDoc(mode, language)); } },
         h('span', { class: 'template-icon' }, icon('plus', 20)), h('strong', null, mode === 'workflow' ? 'Blank workflow' : 'Blank script'),
         h('span', { class: 'muted' }, mode === 'workflow' ? 'Steps that can wait for days: timers, approvals, retries.' : 'Runs start to finish and gives back a result.'));
     const exampleButtons = playgroundExamples.map(e =>
@@ -700,7 +772,7 @@ function openGallery() {
                 try {
                     const parsed = readPasted(paste.value, pasteMode.value as Mode, language);
                     close();
-                    setDoc(parsed.doc);
+                    openDoc(parsed.doc);
                 } catch (err) { toast(`That code couldn't be read: ${(err as Error).message}`); }
             } }, 'Open'))));
     const close = modal(body, 'wide');
@@ -728,8 +800,7 @@ function openExample(id: string, language: Language = 'javascript'): boolean {
         parsed.doc.params.forEach((p, i) => p.sample = e.args[i]);
         parsed.doc.samples = e.events;
         parsed.doc.language = language;
-        setDoc(parsed.doc);
-        toast(`Opened the “${e.name}” example from its code`, true);
+        openDoc(parsed.doc, `Opened the “${e.name}” example from its code`);
         return true;
     } catch (err) {
         toast(`Couldn't open it: ${(err as Error).message}`);
@@ -750,6 +821,8 @@ function javaScriptCode(): string {
 }
 
 async function share() {
+    designer.flush();
+    if (codePending) codeEdited.flush();
     const code = await encodeShare({ doc });
     const url = `${location.origin}${location.pathname}#d=${code}`;
     copy(url, 'Link copied. Anyone with it gets this design.');
@@ -757,6 +830,7 @@ async function share() {
 
 /** The playground takes a share link of { e: example, c: code, a: arguments JSON }. */
 async function openInPlayground() {
+    designer.flush();
     if (codePending) codeEdited.flush();
     const code = await encodeShare({ e: 'hello', c: javaScriptCode(), a: JSON.stringify(doc.params.map(p => p.sample ?? null), null, 2) });
     location.href = `../#code=${code}`;
@@ -768,7 +842,7 @@ async function fromHash(): Promise<boolean> {
         const d = hash.get('d');
         if (d) {
             const data = await decodeShare<{ doc: Doc }>(d);
-            setDoc(data.doc);
+            openDoc(data.doc);
             // Opened once: a reload shouldn't replace what you've changed since with the link's version.
             history.replaceState(null, '', location.pathname);
             return true;
@@ -780,7 +854,7 @@ async function fromHash(): Promise<boolean> {
             const parsed = parseCode(data.c, { mode: data.m ?? 'workflow', language: 'javascript' }, catalog);
             parsed.doc.name = data.n ?? 'From the playground';
             try { const args = JSON.parse(data.a ?? '[]'); parsed.doc.params.forEach((p, i) => p.sample = args[i]); } catch { /* keep defaults */ }
-            setDoc(parsed.doc);
+            openDoc(parsed.doc);
             history.replaceState(null, '', location.pathname);
             return true;
         }
@@ -791,7 +865,7 @@ async function fromHash(): Promise<boolean> {
         if (example && openExample(example, language)) { history.replaceState(null, '', location.pathname); return true; }
         const t = hash.get('template');
         const template = t ? allTemplates.find(x => x.id === t) : undefined;
-        if (template) { setDoc({ ...template.doc(), ...(language ? { language } : {}) }); history.replaceState(null, '', location.pathname); return true; }
+        if (template) { openDoc({ ...template.doc(), ...(language ? { language } : {}) }); history.replaceState(null, '', location.pathname); return true; }
     } catch (e) {
         toast(`That link couldn't be opened: ${(e as Error).message}`);
     }
@@ -800,33 +874,50 @@ async function fromHash(): Promise<boolean> {
 
 // ---- Bits ----
 
+let dialogs = 0;
+/** Shows a dialog over the page. The browser keeps the focus inside, closes it on Escape and gives the focus back. */
 function modal(content: HTMLElement, size = ''): () => void {
-    const previous = document.activeElement as HTMLElement | null;
-    const dialog = h('div', { class: `modal ${size}`, role: 'dialog', 'aria-modal': 'true' }, content);
-    const backdrop = h('div', { class: 'backdrop' }, dialog);
-    const close = () => { backdrop.remove(); document.removeEventListener('keydown', key, true); previous?.focus?.(); };
-    const key = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.stopPropagation(); close(); } };
-    backdrop.addEventListener('pointerdown', e => { if (e.target === backdrop) close(); });
-    document.addEventListener('keydown', key, true);
-    document.body.append(backdrop);
+    const heading = content.querySelector('h2');
+    if (heading) heading.id = `dialog-${++dialogs}`;
+    const close = () => dialog.close();
+    const dialog: HTMLDialogElement = h('dialog', { class: `modal ${size}`, 'aria-labelledby': heading?.id }, content,
+        h('button', { class: 'icon-button dialog-close', title: 'Close', 'aria-label': 'Close', onclick: () => close() }, icon('x', 18)));
+    dialog.addEventListener('pointerdown', e => {
+        const r = dialog.getBoundingClientRect();
+        if (e.target === dialog && (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom)) close();
+    });
+    dialog.addEventListener('close', () => { if (dialog.contains(toastEl)) document.body.append(toastEl); dialog.remove(); });
+    document.body.append(dialog);
+    dialog.showModal();
     return close;
 }
 
 let toastTimer: ReturnType<typeof setTimeout> | undefined;
 const toastEl = h('div', { class: 'toast', role: 'alert', hidden: true });
 document.body.append(toastEl);
-function toast(message: string, ok = false) {
-    toastEl.textContent = message;
+let toastAction = false;
+function toast(message: string, ok = false, action?: { label: string; run: () => void }) {
+    // An open dialog covers the rest of the page, so the message goes in it.
+    ([...document.querySelectorAll('dialog[open]')].pop() ?? document.body).append(toastEl);
+    toastAction = !!action;
+    toastEl.replaceChildren(message, ...(action ? [h('button', { onclick: () => { toastEl.hidden = true; action.run(); requestAnimationFrame(() => designer.canvas.fit(true)); } }, action.label)] : []));
     toastEl.classList.toggle('ok', ok);
     toastEl.hidden = false;
     clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => toastEl.hidden = true, 4000);
+    toastTimer = setTimeout(() => toastEl.hidden = true, action ? 10_000 : 4000);
 }
 
 function status(text: string) { statusLine.textContent = text; }
 
 function copy(text: string, message: string) {
-    navigator.clipboard.writeText(text).then(() => toast(message, true), () => toast('The browser blocked copying.'));
+    // Not there at all on a page served over plain http.
+    (navigator.clipboard?.writeText(text) ?? Promise.reject()).then(() => toast(message, true), () => {
+        const area = h('textarea', { class: 'json-input', rows: 6, readOnly: true, 'aria-label': 'Text to copy' });
+        area.value = text;
+        modal(h('div', null, h('h2', null, 'Copy it from here'), h('p', { class: 'muted' }, 'The browser didn\'t allow copying for you. Press Ctrl+C.'), area));
+        area.focus();
+        area.select();
+    });
 }
 
 // Resizing the code drawer.
@@ -841,7 +932,7 @@ resizer.addEventListener('pointerdown', e => {
 });
 
 window.addEventListener('keydown', e => {
-    if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') { e.preventDefault(); if (!session) openRunDialog(); }
+    if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') { e.preventDefault(); if (!session && !runButton.disabled && !document.querySelector('dialog[open]')) openRunDialog(); }
 });
 
 // ---- Start ----
@@ -850,7 +941,11 @@ runtime.ready.then(v => {
     runtimeReady = true;
     versions.textContent = `Jint.Workflows ${v.workflows} · Jint ${v.jint} · running in your browser`;
     updateHeader();
-}, e => { versions.textContent = 'The .NET runtime couldn\'t start in this browser'; toast(`Couldn't start .NET: ${(e as Error).message}`); });
+}, e => {
+    versions.textContent = 'The .NET runtime couldn\'t start. Reload the page to try again.';
+    runButton.title = 'The .NET runtime couldn\'t start. Reload the page to try again.';
+    toast(`Couldn't start .NET: ${(e as Error).message}`);
+});
 
 void (async () => {
     const opened = await fromHash();
@@ -867,7 +962,7 @@ Object.assign(window, {
     designerDebug: {
         get doc() { return doc; },
         get session() { return session; },
-        code: () => codeModel().getValue(),
+        code: () => codeSource === 'code' ? codeModel().getValue() : current.code,
         markers: () => monaco.editor.getModelMarkers({ resource: codeModel().uri }).filter(m => m.severity >= monaco.MarkerSeverity.Warning).map(m => `${m.startLineNumber}: ${m.message}`),
     },
 });

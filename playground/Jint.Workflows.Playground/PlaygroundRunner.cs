@@ -23,6 +23,8 @@ public sealed class PlaygroundRequest
     public string? StateJson { get; set; }
     /// <summary>The playground's virtual clock, in Unix milliseconds.</summary>
     public long NowMs { get; set; }
+    /// <summary>The pending suspension to resume or time out. By default, the timer due soonest.</summary>
+    public int? SuspensionId { get; set; }
     public string? EventName { get; set; }
     public string? PayloadJson { get; set; }
     /// <summary>Report the path the script takes (see <see cref="ExecutionTracer"/>).</summary>
@@ -174,10 +176,11 @@ internal static class PlaygroundRunner
         }
 
         var state = WorkflowState.Deserialize(request.StateJson ?? throw new InvalidOperationException("There is no saved state to resume."));
+        var options = new WorkflowRunOptions { SuspensionId = request.SuspensionId };
         return request.Action switch
         {
-            "resume" => workflow.ResumeWorkflowAsync(request.Script, state),
-            "timeout" => workflow.TimeoutEventAsync(request.Script, state),
+            "resume" => workflow.ResumeWorkflowAsync(request.Script, state, null, options),
+            "timeout" => workflow.TimeoutEventAsync(request.Script, state, options),
             "event" => workflow.RaiseEventAsync(request.Script, state, request.EventName ?? "", ParseNode(request.PayloadJson)),
             _ => throw new InvalidOperationException($"Unknown action '{request.Action}'."),
         };
@@ -321,9 +324,14 @@ internal static class PlaygroundRunner
 
     private static string? Read(Jint.Native.Object.ObjectInstance error, string name)
     {
-        // Own data properties only: never run a getter the script defined.
-        var property = error.GetOwnProperty(name);
-        return property is { } p && p.IsDataDescriptor() && p.Value is { } v && !v.IsUndefined() && !v.IsNull() ? v.ToString() : null;
+        // Data properties only (name is inherited): never run a getter the script defined.
+        for (var o = error; o is not null; o = o.Prototype)
+        {
+            var property = o.GetOwnProperty(name);
+            if (property == Jint.Runtime.Descriptors.PropertyDescriptor.Undefined) continue;
+            return property.IsDataDescriptor() && property.Value is { } v && !v.IsUndefined() && !v.IsNull() ? v.ToString() : null;
+        }
+        return null;
     }
 
     private static string? ToJson(JsValue value)

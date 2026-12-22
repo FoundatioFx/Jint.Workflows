@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { playgroundCatalog } from './catalog';
 import { generate } from './codegen';
 import { emptyDoc, languageOf, walk, type Block, type Doc } from './model';
+import { assignedNames, codeNames, declaredNames } from './names';
 import { parseCode } from './parse';
 import { scopeAt, useCatalog } from './scope';
 import { stripTypes } from './strip-types';
@@ -329,5 +330,196 @@ describe('review regressions', () => {
             received: [{ kind: 'event', id: 'inner', event: 'b', timeout: { t: 'text', parts: ['1d'] }, onTimeoutMode: 'fail' }],
         }]);
         expect(validate(doc, playgroundCatalog).find(p => p.blockId === 'inner')?.severity).toBe('error');
+    });
+});
+
+describe('names in code', () => {
+    it('reads what an expression uses, not its own names, strings or property names', () => {
+        const reads = (code: string) => codeNames(code).sort();
+        expect(reads('[...items, extra]')).toEqual(['extra', 'items']);
+        expect(reads("fetchIt('https://x.test/a') + b")).toEqual(['b', 'fetchIt']);
+        expect(reads('text.replace(/ab c/g, x)')).toEqual(['text', 'x']);
+        expect(reads('rows.map(({ id, tags: [first] }) => id + first + other)')).toEqual(['other', 'rows']);
+        expect(reads('rows.map(r => { const y = r.a; return y + z; })')).toEqual(['rows', 'z']);
+        expect(reads('(value as Thing).size')).toEqual(['value']);
+        expect(reads('{ a: b, c, [d]: 1 }')).toEqual(['b', 'c', 'd']);
+        expect(reads('`${a} ${f(`${b}`)}`')).toEqual(['a', 'b', 'f']);
+    });
+
+    it('still finds names in code someone is half way through typing', () => {
+        expect(codeNames('a + b.').sort()).toEqual(['a', 'b']);
+        expect(codeNames("greet('x' + ...rest").sort()).toEqual(['greet', 'rest']);
+    });
+
+    it('finds what statements declare and assign', () => {
+        expect(declaredNames('let a = 1, b = 2;\nconst { c, d: [e] } = x;\nfunction f() { const inner = 1; }')).toEqual(['a', 'b', 'c', 'e', 'f']);
+        expect(assignedNames('count++;\n[a, o.p] = [1, 2];\nx ??= 3;\nlet y = 0; y = 1;').sort()).toEqual(['a', 'count', 'x']);
+    });
+});
+
+describe('full review regressions', () => {
+    const wf = (body: Block[], params: Doc['params'] = []): Doc => ({ mode: 'workflow', name: 'x', params, body });
+    const gen = (doc: Doc) => generate(doc, playgroundCatalog).code;
+    const read = (code: string, language: 'javascript' | 'typescript' = 'javascript') => parseCode(code, { mode: 'workflow', language }, playgroundCatalog).doc;
+    const roundTrip = (code: string) => gen(read(code));
+    const errors = (doc: Doc) => validate(doc, playgroundCatalog).filter(p => p.severity === 'error').map(p => p.message);
+    /** Runs a script's main with some globals. */
+    const run = (code: string, args: unknown[] = [], globals: Record<string, unknown> = {}) =>
+        new Function(...Object.keys(globals), `${code}\nreturn main;`)(...Object.values(globals))(...args) as Promise<unknown>;
+
+    it('strips types around parentheses', () => {
+        const same = (ts: string, value: unknown) => {
+            const js = stripTypes(`function main() { ${ts} }`);
+            expect(js.length).toBe(ts.length + 'function main() {  }'.length);
+            expect(new Function(`${js}\nreturn main();`)()).toEqual(value);
+        };
+        same('const a = 1, b = 2; return (a + b) as number;', 3);
+        same('return <number>(1 + 2);', 3);
+        same('return <{\n    n: number\n}>{ n: 1 };', { n: 1 });
+        same('return ((1 + 2) satisfies number) * 2;', 6);
+        same('const f = () => ({ a: 1 }) as { a: number }; return f();', { a: 1 });
+        expect(() => stripTypes('const f = () => <X>{ a: 1 };')).toThrow(/parentheses/);
+    });
+
+    it('strips class members that only exist for types', () => {
+        const ts = 'abstract class A { x?: number = 1; y!: string; abstract z: number; abstract go(): void; m(a: string): void; m(a: any) { return a; } n?(): void; }';
+        const js = stripTypes(ts);
+        expect(js.length).toBe(ts.length);
+        expect(new Function(`${js}\nreturn new (class extends A {})().m(7);`)()).toBe(7);
+    });
+
+    it('declares a value read through a spread outside the branch that sets it', async () => {
+        const code = gen(wf([
+            { kind: 'if', id: 'i', condition: { t: 'expr', code: 'true' }, then: [{ kind: 'set', id: 'a', name: 'items', value: { t: 'expr', code: '[1, 2]' } }], else: [] },
+            { kind: 'return', id: 'r', value: { t: 'expr', code: '[...items, 3]' } },
+        ]));
+        expect(await run(code)).toEqual([1, 2, 3]);
+    });
+
+    it('keeps setup code apart from the names main uses', async () => {
+        const src = "const total = 5;\nfunction helper() {\n    const reply = 'inner';\n    return reply;\n}\n\nasync function main() {\n    const reply = helper();\n    return reply + total;\n}\n";
+        expect(await run(roundTrip(src))).toBe('inner5');
+        // Saving to the name of a constant makes a new value instead of assigning to the constant.
+        const doc = wf([{ kind: 'set', id: 's', name: 'total', value: { t: 'number', v: 1 } }, { kind: 'return', id: 'r', value: { t: 'ref', path: 'total' } }]);
+        expect(await run(gen({ ...doc, prelude: 'const total = 5;' }))).toBe(1);
+    });
+
+    it('sees every name a custom block declares', async () => {
+        const code = roundTrip('async function main() {\n    let a = 1, b = 2;\n    const { c } = { c: 3 };\n    b = b + 1;\n    return a + b + c;\n}\n');
+        expect(code.match(/\blet b\b|, b = 2/g)).toHaveLength(1);
+        expect(await run(code)).toBe(7);
+    });
+
+    it('lets a loop change its item', async () => {
+        const code = roundTrip('async function main() {\n    const out = [];\n    for (let x of [1, 2]) {\n        x = x + 1;\n        out.push(x);\n    }\n    return out;\n}\n');
+        expect(await run(code)).toEqual([2, 3]);
+    });
+
+    it("doesn't hide an outer error in a wait's timeout steps", async () => {
+        const doc = wf([{
+            kind: 'try', id: 't', errorName: 'error', body: [{ kind: 'fail', id: 'f', message: { t: 'text', parts: ['outer'] } }], handler: [{
+                kind: 'event', id: 'e', event: 'go', timeout: { t: 'text', parts: ['1d'] }, onTimeoutMode: 'branch', received: [],
+                onTimeout: [{ kind: 'return', id: 'r', value: { t: 'ref', path: 'error.message' } }],
+            }],
+        }]);
+        const code = gen(doc);
+        const late = () => Promise.reject(Object.assign(new Error('late'), { name: 'TimeoutError' }));
+        expect(await run(code, [], { waitForEvent: late })).toBe('outer');
+        expect(shape(read(code))).toEqual(shape(doc));
+    });
+
+    it('keeps comma expressions in one piece', () => {
+        expect(gen(wf([{ kind: 'continueAsNew', id: 'c', args: [{ t: 'expr', code: 'a, b' }] }]))).toContain('continueAsNew((a, b));');
+        expect(roundTrip('async function main() {\n    console.log(1, 2);\n}\n')).toContain('console.log(1, 2);');
+    });
+
+    it('accepts valid code without flagging it', () => {
+        const flagged = (body: string, params = 'input') => errors(read(`async function main(${params}) {\n${body}\n}\n`));
+        expect(flagged("    const clean = input.name.replace(/[a-z]+ x/g, '');\n    return clean;")).toEqual([]);
+        expect(flagged('    const ids = input.rows.map(({ id }) => id);\n    return ids;')).toEqual([]);
+        expect(flagged('    const { a, b } = input;\n    return a + b;')).toEqual([]);
+        expect(flagged("    const first = Promise.race([sleep('1d'), waitForEvent('go')]);\n    return first;")).toEqual([]);
+        expect(flagged('    for (const x of input.xs) {\n        if (!x) continue;\n        console.log(x);\n    }')).toEqual([]);
+        expect(flagged('    let done;\n    while (!done) {\n        done = input.next();\n    }')).toEqual([]);
+        expect(flagged('    let last;\n    for (const x of input.xs) {\n        console.log(last);\n        last = x;\n    }')).toEqual([]);
+        // Still wrong: used before anything saves it, and workflow calls in a script.
+        expect(flagged('    return missing;')).toHaveLength(1);
+        expect(errors({ mode: 'script', name: 'x', params: [], body: [{ kind: 'return', id: 'r', value: { t: 'expr', code: "sleep('1d')" } }] })).toHaveLength(1);
+    });
+
+    it('checks case values and the default value of a wait', () => {
+        const doc = wf([
+            { kind: 'switch', id: 's', subject: { t: 'text', parts: ['a'] }, cases: [{ id: 'c', values: [{ t: 'ref', path: 'nope' }], body: [] }], otherwise: [] },
+            { kind: 'event', id: 'e', event: 'go', timeout: { t: 'text', parts: ['1d'] }, onTimeoutMode: 'value', timeoutValue: { t: 'ref', path: 'gone' } },
+        ]);
+        expect(errors(doc)).toEqual(['“nope” isn\'t available here. Pick a value from the data picker.', '“gone” isn\'t available here. Pick a value from the data picker.']);
+    });
+
+    it('forgets the ranges of steps inside a switch it keeps as code', () => {
+        // The first case falls through, which the designer has no block for.
+        const { doc, ranges } = parseCode("async function main(x) {\n    switch (x) {\n        case 1: { console.log('a'); break; }\n        case 2: console.log('b');\n        case 3: break;\n    }\n}\n", 'workflow', playgroundCatalog);
+        expect(doc.body.map(b => b.kind)).toEqual(['code']);
+        expect(ranges.map(r => r.id)).toEqual([doc.body[0].id]);
+    });
+
+    describe('names used for more than one value', () => {
+        /** Reading the code and writing it again gives a script that logs and returns the same. */
+        const same = async (src: string, args: unknown[] = []) => {
+            const once = async (code: string) => { const logs: unknown[] = []; const value = await run(code, args, { console: { log: (...x: unknown[]) => logs.push(...x) }, sleep: (ms: number) => new Promise(r => setTimeout(r, ms)) }); return { logs, value }; };
+            const code = roundTrip(src);
+            const [before, after] = [await once(src), await once(code)];
+            expect(after, code).toEqual(before);
+            expect(errors(read(src))).toEqual([]);
+            // Reading its own code back changes nothing.
+            expect(roundTrip(code)).toBe(code);
+            return code;
+        };
+
+        it('renames the one in the inner block', async () => {
+            const code = await same('async function main(a) {\n    const x = 1;\n    if (a) {\n        const x = 2;\n        console.log(x, { x }, `${x}`, [1].map(x => x + 1));\n    }\n    return x;\n}\n', [true]);
+            expect(code).toContain('const x2 = 2;');
+            expect(code).toContain('{ x: x2 }');
+            expect(code).toContain('x => x + 1');
+        });
+
+        it('renames in custom code only what comes from outside it', async () => {
+            const code = await same('async function main(a) {\n    let n = 1;\n    if (a) {\n        const n = 5;\n        for (let i = 0; i < 2; i++) {\n            const t = n + i;\n            console.log(t);\n        }\n        const { m, ...rest } = { m: n, k: 1 };\n        console.log(m, rest);\n    }\n    for (let i = 0; i < 1; i++) { const n = 9; console.log(n); }\n    return n;\n}\n', [true]);
+            expect(code).toContain('const n = 9;');
+        });
+
+        it('renames destructured names, inputs and setup code used again', async () => {
+            await same('let count = 1;\nconst limit = 3;\nasync function main(input) {\n    if (input) {\n        const { input: inner = 4, limit } = { limit: 7 };\n        const count = 2;\n        console.log(inner, limit, count);\n    }\n    if (input) {\n        const input = 8;\n        console.log(input);\n    }\n    return [input, limit, count];\n}\n', [true]);
+        });
+
+        it('keeps parallel branches apart', async () => {
+            await same("async function main() {\n    await Promise.all([\n        (async () => {\n            const r = 'a';\n            await sleep(5);\n            console.log(r);\n        })(),\n        (async () => {\n            const r = 'b';\n            await sleep(1);\n            console.log(r);\n        })(),\n    ]);\n}\n");
+        });
+
+        it('leaves the same name in separate paths alone', async () => {
+            const src = 'async function main(a) {\n    if (a) {\n        const r = 1;\n        console.log(r);\n    } else {\n        const r = 2;\n        console.log(r);\n    }\n}\n';
+            expect(await same(src, [false])).not.toContain('r2');
+        });
+
+        it('starts a value set inside a loop fresh each round', async () => {
+            const code = await same("async function main(items) {\n    for (const item of items) {\n        let label;\n        if (item > 1) {\n            label = 'big';\n        }\n        console.log(label);\n    }\n}\n", [[1, 2, 1]]);
+            expect(code).toMatch(/for \(.*\n\s+let label;/);
+            // The same built from blocks.
+            const doc = wf([{ kind: 'repeat', id: 'r', counter: 'i', times: { t: 'number', v: 3 }, body: [
+                { kind: 'if', id: 'i1', condition: { t: 'expr', code: 'i === 2' }, then: [{ kind: 'set', id: 's', name: 'label', value: { t: 'text', parts: ['big'] } }], else: [] },
+                { kind: 'code', id: 'c', code: 'log(label);' },
+            ] }]);
+            const logs: unknown[] = [];
+            await run(gen(doc), [], { log: (x: unknown) => logs.push(x) });
+            expect(logs).toEqual([undefined, 'big', undefined]);
+        });
+
+        it('carries a value over when the code says so', async () => {
+            // Declared outside the loop, though only the loop uses it.
+            await same("async function main(items) {\n    let label;\n    for (const item of items) {\n        if (item > 1) {\n            label = 'big';\n        }\n        console.log(label);\n    }\n}\n", [[1, 2, 1]]);
+            // Read before it's set: the round before's value.
+            await same('async function main(items) {\n    let last;\n    for (const item of items) {\n        console.log(last);\n        last = item;\n    }\n}\n', [[1, 2, 1]]);
+            // Declared inside, so there is no value from the round before.
+            await same('async function main(items) {\n    for (const item of items) {\n        let last;\n        console.log(last);\n        last = item;\n    }\n}\n', [[1, 2, 1]]);
+        });
     });
 });

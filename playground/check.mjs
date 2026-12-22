@@ -54,6 +54,7 @@ for (const example of examples) {
             r = await activate({ action: 'resume', script, stateJson: r.stateJson, nowMs: now });
         }
     }
+    if (r.status !== 'Completed' && r.status !== 'Faulted' && r.status !== 'Error' && continued <= 2) fail(`${example.id}: still ${r.status} after ${trace.length} activations`);
     console.log(`${example.id}: ${trace.join(' -> ')}`);
     console.log(`  steps run ${stepsRun}, value ${(r.valueJson ?? '').replace(/\s+/g, ' ').slice(0, 140)}`);
     for (const log of r.logs) console.log(`  ${log.kind}: ${log.text.slice(0, 120)}`);

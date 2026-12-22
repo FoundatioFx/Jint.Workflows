@@ -1,13 +1,10 @@
 #define NEW
 using System.Net;
-using System.Net.Http;
 using System.Text;
 using System.Text.Json;
-using Jint.Workflows;
 using Microsoft.Extensions.Time.Testing;
 #if !V01
 using Foundatio.Resilience;
-using Jint.Workflows.Fetch;
 #endif
 
 namespace Jint.Workflows.Tests.Compat;

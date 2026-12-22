@@ -29,7 +29,8 @@ body { margin: 0; overflow: hidden; }
 [hidden] { display: none !important; }
 button, input, select, textarea { font: inherit; color: inherit; }
 button { cursor: pointer; background: var(--panel); border: 1px solid var(--border-strong); border-radius: 8px; padding: 6px 12px; transition: background .12s, border-color .12s; }
-button:hover:not(:disabled) { background: var(--panel-2); border-color: var(--faint); }
+/* :where keeps this no stronger than `button`, so a component's own colors win. */
+button:where(:hover:not(:disabled)) { background: var(--panel-2); border-color: var(--faint); }
 button:disabled { opacity: .45; cursor: default; }
 button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible, [tabindex]:focus-visible, [contenteditable]:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
 input, select, textarea { background: var(--panel); border: 1px solid var(--border-strong); border-radius: 8px; padding: 7px 10px; min-width: 0; }
@@ -42,6 +43,7 @@ kbd { font-size: 11px; border: 1px solid var(--border-strong); border-bottom-wid
 .small { font-size: 12px; }
 .pad { padding: 12px; }
 .spacer { flex: 1; }
+.sr-only { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .primary { background: var(--brand); border-color: var(--brand); color: var(--on-brand); font-weight: 600; }
 .primary:hover:not(:disabled) { background: var(--brand-strong); border-color: var(--brand-strong); }
 .danger { color: var(--fail); }
@@ -58,12 +60,12 @@ button .icon { vertical-align: -3px; }
 .boot { display: grid; place-items: center; height: 100dvh; color: var(--muted); }
 
 /* ---- App shell ---- */
-#app { display: grid; grid-template-rows: auto 1fr auto; height: 100dvh; }
+#app { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto 1fr auto; height: 100dvh; }
 .app-header { display: flex; align-items: center; gap: 16px; padding: 10px 16px; background: var(--panel); border-bottom: 1px solid var(--border); min-height: 58px; }
 .brand { display: flex; align-items: center; gap: 10px; color: var(--text); text-decoration: none; font-weight: 700; white-space: nowrap; }
 .brand-mark { width: 30px; height: 30px; display: grid; place-items: center; border-radius: 8px; background: var(--brand); color: var(--on-brand); font-size: 12px; letter-spacing: -.5px; font-weight: 800; }
 .doc-meta { display: flex; align-items: center; gap: 10px; min-width: 0; flex: 1; }
-.doc-title { border-color: transparent; background: transparent; font-size: 16px; font-weight: 600; padding: 5px 8px; width: min(340px, 100%); }
+.doc-title { border-color: transparent; background: transparent; font-size: 16px; font-weight: 600; padding: 5px 8px; width: min(340px, 100%); text-overflow: ellipsis; }
 .doc-title:hover { border-color: var(--border); }
 .mode-badge { font-size: 11px; font-weight: 600; letter-spacing: .3px; padding: 3px 8px; border-radius: 999px; white-space: nowrap; background: var(--brand-soft); color: var(--brand-strong); }
 .mode-badge.script { background: var(--chip); color: var(--chip-text); }
@@ -79,6 +81,7 @@ button.mode-badge:disabled { cursor: default; opacity: .8; }
 .kind-option .kind-check { grid-row: span 2; color: var(--brand-strong); padding-top: 2px; }
 .kind-option .muted { font-size: 12px; line-height: 1.35; }
 .header-actions { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+.header-run { display: flex; flex: none; }
 .header-actions .divider { width: 1px; height: 22px; background: var(--border); margin: 0 4px; }
 .button-link { padding: 6px 10px; text-decoration: none; color: var(--muted); font-weight: 500; border-radius: 8px; }
 .button-link:hover { color: var(--text); background: var(--panel-2); }
@@ -125,6 +128,8 @@ button.mode-badge:disabled { cursor: default; opacity: .8; }
 @keyframes flow { to { stroke-dashoffset: -12; } }
 .zoom-controls { position: absolute; left: 14px; bottom: 14px; display: flex; background: var(--panel); border: 1px solid var(--border); border-radius: 10px; box-shadow: var(--shadow); overflow: hidden; }
 .zoom-controls button { border: 0; border-radius: 0; padding: 6px 11px; background: none; }
+/* Buttons without a background of their own. */
+.zoom-controls button:hover, .segmented button:hover:not(.on, :disabled), .add-branch:hover, .card-more:hover, .collapse-toggle:hover { background: var(--panel-2); color: var(--text); }
 .zoom-controls button + button { border-left: 1px solid var(--border); }
 .zoom-label { font-variant-numeric: tabular-nums; font-size: 12px; color: var(--muted); }
 
@@ -307,6 +312,7 @@ button.mode-badge:disabled { cursor: default; opacity: .8; }
 .add-menu { width: 340px; }
 .add-menu .steps { max-height: min(440px, 76vh); }
 .add-menu .step-search { margin: 10px 10px 4px; }
+.paste-step { margin: 2px 8px; }
 .picker-popover { width: 360px; }
 .picker { display: flex; flex-direction: column; min-height: 0; }
 .picker-title { font-weight: 650; padding: 12px 12px 4px; }
@@ -349,6 +355,9 @@ button.mode-badge:disabled { cursor: default; opacity: .8; }
 .status-pill.completed::before { content: '✓'; }
 .status-pill.faulted { background: var(--fail-soft); color: var(--fail); }
 .spinner { width: 13px; height: 13px; border-radius: 50%; border: 2px solid color-mix(in srgb, var(--run) 25%, transparent); border-top-color: var(--run); animation: spin .8s linear infinite; display: inline-block; }
+/* Actions no card on the diagram offers. */
+.run-waiting { padding: 14px 18px; border-bottom: 1px solid var(--border); background: color-mix(in srgb, var(--wait-soft) 45%, var(--panel)); display: flex; flex-direction: column; gap: 14px; }
+.run-waiting p { margin: 2px 0 8px; font-size: 13px; }
 .run-body { padding: 14px 18px 24px; display: flex; flex-direction: column; gap: 10px; }
 .run-body h3 { margin: 10px 0 0; font-size: 12px; text-transform: uppercase; letter-spacing: .6px; color: var(--faint); }
 .run-body p { margin: 0; }
@@ -392,10 +401,13 @@ button.mode-badge:disabled { cursor: default; opacity: .8; }
 .activation-outcome { font-size: 12px; color: var(--muted); display: flex; gap: 6px; align-items: center; }
 
 /* ---- Dialogs ---- */
-.backdrop { position: fixed; inset: 0; background: rgba(10, 14, 22, .45); display: grid; place-items: center; z-index: 90; padding: 20px; animation: fade .15s; }
 @keyframes fade { from { opacity: 0; } }
-.modal { background: var(--panel); border-radius: 16px; box-shadow: var(--shadow-lg); width: min(520px, 100%); max-height: calc(100dvh - 40px); overflow-y: auto; padding: 22px 24px; }
-.modal.wide { width: min(980px, 100%); }
+.modal { color: inherit; background: var(--panel); border: 0; border-radius: 16px; box-shadow: var(--shadow-lg); width: min(520px, calc(100% - 40px)); max-width: none; max-height: calc(100dvh - 40px); overflow-y: auto; padding: 22px 24px; animation: fade .15s; }
+.modal::backdrop { background: rgba(10, 14, 22, .45); animation: fade .15s; }
+.dialog-close { position: absolute; top: 14px; right: 14px; }
+.dialog-close:hover:not(:disabled) { color: var(--text); background: var(--panel-2); }
+.modal.wide { width: min(980px, calc(100% - 40px)); }
+.modal.wide .gallery-head { padding-right: 36px; }
 .modal h2 { margin: 0 0 4px; font-size: 20px; }
 .modal h3 { margin: 22px 0 10px; font-size: 14px; }
 .dialog-actions { display: flex; gap: 8px; justify-content: flex-end; margin-top: 18px; align-items: center; }
@@ -418,7 +430,9 @@ button.mode-badge:disabled { cursor: default; opacity: .8; }
 .example-row { display: flex; flex-direction: column; text-align: left; gap: 2px; border-color: var(--border); }
 .example-row .muted { font-size: 12px; }
 .paste-code { width: 100%; font-family: 'Cascadia Code', 'SFMono-Regular', Consolas, monospace; font-size: 12.5px; }
-.toast { position: fixed; bottom: 40px; left: 50%; transform: translateX(-50%); z-index: 120; background: var(--text); color: var(--panel); padding: 10px 16px; border-radius: 10px; box-shadow: var(--shadow-lg); font-size: 13px; max-width: min(560px, 90vw); }
+.toast { position: fixed; width: max-content; bottom: 40px; left: 50%; transform: translateX(-50%); z-index: 120; background: var(--text); color: var(--panel); padding: 10px 16px; border-radius: 10px; box-shadow: var(--shadow-lg); font-size: 13px; max-width: min(560px, 90vw); }
+.toast button { margin: 2px 0 2px 12px; padding: 3px 10px; background: transparent; border-color: currentColor; color: inherit; font-weight: 600; }
+.toast button:hover { background: var(--panel); color: var(--text); }
 .toast.ok { background: var(--brand-strong); color: var(--on-brand); }
 
 /* ---- Small screens ---- */
@@ -431,6 +445,22 @@ button.mode-badge:disabled { cursor: default; opacity: .8; }
     .designer, .designer.running { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) minmax(0, 42%); }
     .toolbox { display: none; }
     .side { border-left: 0; border-top: 1px solid var(--border); }
+    /* Run stays in view on the first line; the rest scrolls sideways on the second. */
     .app-header { flex-wrap: wrap; gap: 8px; }
-    .header-actions { width: 100%; justify-content: flex-start; overflow-x: auto; flex-wrap: nowrap; }
+    .doc-meta { flex: 1 1 0; }
+    .header-actions { order: 1; width: 100%; justify-content: flex-start; overflow-x: auto; flex-wrap: nowrap; }
+}
+/* A phone has room for the name or the kind next to Run, not both: the kind starts the second line. */
+@media (max-width: 560px) {
+    .doc-meta { display: contents; }
+    /* Wide enough that the kind can't fit beside it. */
+    .doc-title { flex: 1 1 100px; min-width: 0; }
+    .mode-badge { order: 1; }
+    .header-actions { width: auto; flex: 1 1 120px; min-width: 0; }
+}
+
+/* Movement that repeats or slides. The countdown stays: it tells you how long is left. */
+@media (prefers-reduced-motion: reduce) {
+    .run-mode .edge.taken:not(.loop), .run-mode .card.status-running, .modal, .modal::backdrop { animation: none; }
+    .world.animate, .slot, .card { transition: none; }
 }

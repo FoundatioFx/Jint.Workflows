@@ -4,9 +4,11 @@
 import { parse as babelParse } from '@babel/parser';
 import type * as t from '@babel/types';
 import type { Catalog, CatalogFunction } from './catalog';
-import type { BlockRange } from './codegen';
+import { planDeclarations, type BlockRange } from './codegen';
+import { codeNames } from './names';
+import { separateNames, type Rename } from './rename';
 import {
-    languageOf, newId, type Block, type Condition, type Doc, type EventBlock, type Field, type Language, type Mode, type Param, type Rule, type Shape, type TextPart, type Value,
+    childLists, languageOf, newId, sampleFor, walk, type Block, type Condition, type Doc, type EventBlock, type Field, type Language, type Mode, type Param, type Rule, type Shape, type TextPart, type Value,
 } from './model';
 
 export interface ParseResult {
@@ -52,6 +54,7 @@ class Reader {
     private mode: Mode;
     private language: Language;
     private previous?: Doc;
+    private renames: Rename[] = [];
 
     constructor(code: string, mode: Mode, language: Language, catalog: Catalog, previous?: Doc) {
         this.code = code;
@@ -61,7 +64,19 @@ class Reader {
         this.fns = new Map(catalog.functions.map(f => [f.name, f]));
     }
 
-    private src(node: t.Node) { return this.code.slice(node.start!, node.end!); }
+    private src(node: t.Node) { return this.text(node.start!, node.end!); }
+
+    /** The code between two places, with the names the design uses. A name that only counts inside it stays. */
+    private text(start: number, end: number) {
+        let out = '';
+        let at = start;
+        for (const r of this.renames) {
+            if (r.start < start || r.end > end || (r.scope.start! >= start && r.scope.end! <= end)) continue;
+            out += this.code.slice(at, r.start) + r.text;
+            at = r.end;
+        }
+        return out + this.code.slice(at, end);
+    }
 
     read(file: t.File): ParseResult {
         const statements = file.program.body;
@@ -74,6 +89,8 @@ class Reader {
             if (s.type === 'TSTypeAliasDeclaration') this.types.set(s.id.name, this.tsShape(s.typeAnnotation));
         }
         if (!main || !mainOuter) throw new ParseError('There is no main function. The designer shows the function called main.');
+
+        this.renames = separateNames(statements, main, this.code).sort((a, b) => a.start - b.start);
 
         // The comment at the top of the file describes the script.
         const first = statements[0];
@@ -98,8 +115,6 @@ class Reader {
         const jsDoc = (main.leadingComments ?? mainOuter.leadingComments ?? []).filter(c => c.type === 'CommentBlock' && c.value.startsWith('*')).map(c => c.value).join('\n');
         const params = main.params.map(p => this.param(p, jsDoc));
         const body = this.list(main.body.body);
-        dropHoisted(body);
-
         const previousSamples = this.previous?.samples;
         const doc: Doc = {
             mode: this.mode,
@@ -111,6 +126,7 @@ class Reader {
             prelude: prelude.length ? prelude.join('\n\n') : undefined,
             samples: previousSamples,
         };
+        dropHoisted(doc);
         // Keep the test values the previous document had for inputs with the same name.
         for (const p of doc.params) {
             const old = this.previous?.params.find(x => x.name === p.name);
@@ -211,12 +227,20 @@ class Reader {
         return this.range(s, { kind: 'code', id: newId(), code: text });
     }
 
+    /** Reads a block, forgetting the ranges of the steps inside it when it turns out to be custom code. */
+    private attempt<T>(read: () => T | undefined): T | undefined {
+        const before = this.ranges.length;
+        const block = read();
+        if (!block) this.ranges.length = before;
+        return block;
+    }
+
     private statement(s: t.Statement): Block | undefined {
         switch (s.type) {
             case 'ExpressionStatement': return this.expressionStatement(s, s.expression);
             case 'VariableDeclaration': return this.declaration(s);
             case 'IfStatement': return this.ifStatement(s);
-            case 'SwitchStatement': return this.switchStatement(s) ?? this.code_(s);
+            case 'SwitchStatement': return this.attempt(() => this.switchStatement(s)) ?? this.code_(s);
             case 'ForOfStatement': {
                 const left = s.left.type === 'VariableDeclaration' && s.left.declarations.length === 1 ? s.left.declarations[0].id : undefined;
                 if (left?.type !== 'Identifier' || s.await) return this.code_(s);
@@ -224,7 +248,7 @@ class Reader {
                 this.ranges.push({ id, start: s.start!, end: s.end! });
                 return { kind: 'forEach', id, item: left.name, list: this.value(s.right), body: this.body(s.body) };
             }
-            case 'ForStatement': return this.forStatement(s) ?? this.code_(s);
+            case 'ForStatement': return this.attempt(() => this.forStatement(s)) ?? this.code_(s);
             case 'WhileStatement': {
                 const id = newId();
                 this.ranges.push({ id, start: s.start!, end: s.end! });
@@ -265,7 +289,7 @@ class Reader {
             if (name && /^console\.(log|info|warn|error)$/.test(name)) {
                 const args = e.arguments.filter((a): a is t.Expression => a.type !== 'SpreadElement' && a.type !== 'ArgumentPlaceholder');
                 if (args.length !== e.arguments.length) return this.code_(s);
-                const message: Value = args.length === 1 ? this.value(args[0]) : { t: 'expr', code: args.length ? this.code.slice(args[0].start!, args[args.length - 1].end!) : "''" };
+                const message: Value = args.length === 1 ? this.value(args[0]) : { t: 'expr', code: args.length ? this.text(args[0].start!, args[args.length - 1].end!) : "''" };
                 return this.range(s, { kind: 'log', id: newId(), level: name.split('.')[1] as 'log', message });
             }
             if (name === 'continueAsNew' && e.arguments.every(a => a.type !== 'SpreadElement')) {
@@ -389,6 +413,10 @@ class Reader {
     }
 
     private parallel(s: t.Statement, e: t.Expression, names: (string | undefined)[]): Block | undefined {
+        return this.attempt(() => this.readParallel(s, e, names));
+    }
+
+    private readParallel(s: t.Statement, e: t.Expression, names: (string | undefined)[]): Block | undefined {
         if (e.type !== 'AwaitExpression' || e.argument.type !== 'CallExpression' || calleeName(e.argument.callee) !== 'Promise.all') return undefined;
         const arr = e.argument.arguments[0];
         if (e.argument.arguments.length !== 1 || arr.type !== 'ArrayExpression') return undefined;
@@ -481,7 +509,7 @@ class Reader {
         const [first, ...rest] = s.block.body;
         const [guard, ...handlerRest] = s.handler.body.body;
         // try { const x = await waitForEvent(name, { timeout }); ... } catch (e) { if (e.name !== 'TimeoutError') throw e; ... }
-        if (first && guard && isTimeoutGuard(guard, errorName) && !handlerRest.some(n => usesName(this.src(n), errorName))) {
+        if (first && guard && isTimeoutGuard(guard, errorName) && !handlerRest.some(n => codeNames(this.src(n)).includes(errorName))) {
             let event: EventBlock | undefined;
             if (first.type === 'VariableDeclaration' && first.declarations.length === 1 && first.declarations[0].id.type === 'Identifier' && first.declarations[0].init) {
                 const init = first.declarations[0].init;
@@ -613,43 +641,38 @@ function isTimeoutGuard(s: t.Statement, errorName: string): boolean {
     return body.type === 'ThrowStatement' && body.argument.type === 'Identifier' && body.argument.name === errorName;
 }
 
-function usesName(code: string, name: string) {
-    return new RegExp(`(?<![.\\w$])${name.replace(/\$/g, '\\$')}(?![\\w$])`).test(code);
-}
-
-/** `let x;` declarations the designer adds itself: dropped when a block saves to the name. */
-function dropHoisted(body: Block[]) {
+/**
+ * `let x;` declarations the designer adds itself: dropped when a step saves to the name and writing the
+ * code again puts it back in the same loop. Anywhere else it would keep, or lose, the last round's value.
+ */
+function dropHoisted(doc: Doc) {
     const saved = new Set<string>();
-    const collect = (blocks: Block[]) => {
-        for (const b of blocks) {
-            if ((b.kind === 'call' || b.kind === 'event') && b.saveAs) saved.add(b.saveAs);
-            if (b.kind === 'set') saved.add(b.name);
-            for (const key of ['then', 'else', 'body', 'handler', 'otherwise', 'received', 'onTimeout'] as const) {
-                const list = (b as unknown as Record<string, Block[] | undefined>)[key];
-                if (Array.isArray(list)) collect(list);
-            }
-            if (b.kind === 'switch') b.cases.forEach(c => collect(c.body));
-            if (b.kind === 'parallel') b.branches.forEach(br => collect(br.body));
+    walk(doc.body, b => {
+        if ((b.kind === 'call' || b.kind === 'event') && b.saveAs) saved.add(b.saveAs);
+        if (b.kind === 'set') saved.add(b.name);
+    });
+    const dropped: { list: Block[]; original: Block[]; loops: string; block: Block; name: string }[] = [];
+    const loopsOf = new Map<string, string>();
+    const visit = (list: Block[], loops: string) => {
+        const original = [...list];
+        for (const b of original as (Block & { hoisted?: string })[]) {
+            loopsOf.set(b.id, loops);
+            const name = b.kind === 'code' ? b.hoisted : undefined;
+            delete b.hoisted;
+            if (name && saved.has(name) && !b.note) { dropped.push({ list, original, loops, block: b, name }); list.splice(list.indexOf(b), 1); }
+            const inner = b.kind === 'forEach' || b.kind === 'repeat' || b.kind === 'while' ? `${loops}/${b.id}` : loops;
+            for (const l of childLists(b)) visit(l.blocks, inner);
         }
     };
-    collect(body);
-    const prune = (blocks: Block[]) => {
-        for (let i = blocks.length - 1; i >= 0; i--) {
-            const b = blocks[i] as Block & { hoisted?: string };
-            if (b.kind === 'code' && b.hoisted) {
-                if (saved.has(b.hoisted) && !b.note) blocks.splice(i, 1);
-                else delete b.hoisted;
-                continue;
-            }
-            for (const key of ['then', 'else', 'body', 'handler', 'otherwise', 'received', 'onTimeout'] as const) {
-                const list = (b as unknown as Record<string, Block[] | undefined>)[key];
-                if (Array.isArray(list)) prune(list);
-            }
-            if (b.kind === 'switch') b.cases.forEach(c => prune(c.body));
-            if (b.kind === 'parallel') b.branches.forEach(br => prune(br.body));
-        }
-    };
-    prune(body);
+    visit(doc.body, '');
+    if (!dropped.length) return;
+
+    const plan = planDeclarations(doc);
+    const declaredIn = new Map<string, string>();
+    for (const key of plan.declareAt.keys()) declaredIn.set(key.slice(key.indexOf(':') + 1), loopsOf.get(key.slice(0, key.indexOf(':')))!);
+    for (const [id, names] of plan.hoistBefore) for (const { name } of names) declaredIn.set(name, loopsOf.get(id)!);
+    const gone = new Set(dropped.filter(d => declaredIn.get(d.name) === d.loops).map(d => d.block));
+    for (const d of dropped) if (!gone.has(d.block)) d.list.splice(0, d.list.length, ...d.original.filter(b => !gone.has(b)));
 }
 
 /** The type in `@param {type} name` (or `[name=default]`), with nested braces. */
@@ -708,17 +731,4 @@ export function parseJsDocType(text: string): Shape {
         return ANY;
     };
     try { return type(); } catch { return ANY; }
-}
-
-/** A plausible test value for an input of this shape. */
-export function sampleFor(shape: Shape, name = ''): unknown {
-    switch (shape.type) {
-        case 'string': return /email/i.test(name) ? 'ada@example.com' : /id$/i.test(name) ? 'id_123' : '';
-        case 'number': return 0;
-        case 'boolean': return false;
-        case 'array': return [];
-        case 'object': return Object.fromEntries(shape.fields.map(f => [f.name, sampleFor(f.shape, f.name)]));
-        case 'null': return null;
-        default: return null;
-    }
 }

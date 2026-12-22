@@ -2,7 +2,7 @@
 // loop frames and the "+" slots. The layout is computed from the tree, so nobody ever drags a
 // card into position or untangles lines.
 import type { Catalog } from '../catalog';
-import { alwaysEnds, childLists, ends, type Block, type Doc } from '../model';
+import { alwaysEnds, childLists, countInside, ends, type Block, type Doc } from '../model';
 import type { RunView } from '../trace';
 import type { Problem } from '../validate';
 import { itemFor, summarize, type Phrase } from './blocks';
@@ -154,6 +154,7 @@ export class Canvas {
         if (!this.placed) { this.placed = true; requestAnimationFrame(() => this.fit(true)); }
         else this.apply();
         this.paint();
+        this.updateSelection();
         if (refocus) (this.cards.get(refocus) ?? this.el).focus({ preventScroll: true });
     }
 
@@ -163,7 +164,7 @@ export class Canvas {
     private startCard(doc: Doc): HTMLElement {
         const inputs = doc.params.map(p => p.name);
         const problems = this.host.problems().get('start') ?? [];
-        const card = h('div', { class: `card start-card ${this.host.selected() === 'start' ? 'selected' : ''}`, dataset: { id: 'start' }, tabindex: 0, style: '--accent: #22c55e' },
+        const card = h('div', { class: `card start-card ${this.host.selected() === 'start' ? 'selected' : ''}`, dataset: { id: 'start', label: doc.mode === 'workflow' ? 'When the workflow starts' : 'When the script runs' }, tabindex: 0, role: 'group', style: '--accent: #22c55e' },
             h('div', { class: 'card-head' }, h('span', { class: 'card-icon' }, iconEl('play', 14)), h('span', { class: 'card-title' }, doc.mode === 'workflow' ? 'When the workflow starts' : 'When the script runs'), this.statusBadge()),
             h('div', { class: 'card-summary' }, inputs.length ? ['with ', ...inputs.flatMap((n, i) => [i ? ', ' : '', h('span', { class: 'chip ref' }, n)])] : 'with no inputs'),
             problems.length ? h('div', { class: 'card-foot' }, h('span', { class: 'problem-badge' }, `⚠ ${problems.length}`)) : null);
@@ -188,8 +189,7 @@ export class Canvas {
         const num = this.host.numbers().get(block.id);
         const card = h('div', {
             class: `card kind-${block.kind} ${this.host.selected() === block.id ? 'selected' : ''} ${errors.length ? 'has-error' : problems.length ? 'has-warning' : ''}`,
-            dataset: { id: block.id }, tabindex: 0, draggable: !readOnly, style: `--accent: ${color}; width: ${CARD_W}px`,
-            'aria-label': `${num ? `Step ${num}: ` : ''}${title}`,
+            dataset: { id: block.id, label: `${num ? `Step ${num}: ` : ''}${title}${errors.length ? ', needs attention' : ''}` }, tabindex: 0, role: 'group', draggable: !readOnly, style: `--accent: ${color}; width: ${CARD_W}px`,
         },
             h('div', { class: 'card-head' },
                 h('span', { class: 'card-icon', title: label }, iconEl(icon, 15)),
@@ -360,15 +360,25 @@ export class Canvas {
                 }
                 if (!allEnd || parallel) this.edges.push({ d: `M ${x + cx} ${y + joinY} V ${y + hgt}`, taken: pastEnd });
                 if ((parallel || block.kind === 'switch') && !this.host.readOnly()) {
-                    const add = h('button', { class: 'add-branch', title: parallel ? 'Add a branch' : 'Add a case', style: `transform: translate(${bx - HGAP + 12}px, ${y + labelY - 2}px)`, onclick: (e: Event) => { e.stopPropagation(); this.host.addBranch(block.id); } }, parallel ? '+ branch' : '+ case');
+                    const add = h('button', { class: 'add-branch', title: parallel ? 'Add a branch' : 'Add a path', style: `transform: translate(${bx - HGAP + 12}px, ${y + labelY - 2}px)`, onclick: (e: Event) => { e.stopPropagation(); this.host.addBranch(block.id); } }, parallel ? '+ branch' : '+ path');
                     this.world.append(add);
                 }
             },
         };
     }
 
+    /** Says where the "+" is, for people who can't see it. */
+    private slotLabel({ list, index }: Slot, key: string): string {
+        const name = (b: Block) => `step ${this.host.numbers().get(b.id) ?? ''}, ${summarize(b, this.host.catalog).title}`;
+        if (index < list.length) return `Add a step before ${name(list[index])}`;
+        if (index > 0) return `Add a step after ${name(list[index - 1])}`;
+        const parent = this.blockById(key.split(':')[0]);
+        const branch = parent && childLists(parent).find(l => l.blocks === list);
+        return parent && branch ? `Add the first step to “${branch.label}” of ${name(parent)}` : 'Add the first step';
+    }
+
     private slot(slot: Slot, x: number, y: number, key: string) {
-        const node = h('button', { class: 'slot', title: 'Add a step here', 'aria-label': 'Add a step here', dataset: { slot: key }, style: `transform: translate(${x - 12}px, ${y - 12}px)` }, '+');
+        const node = h('button', { class: 'slot', title: 'Add a step here', 'aria-label': this.slotLabel(slot, key), dataset: { slot: key }, style: `transform: translate(${x - 12}px, ${y - 12}px)` }, '+');
         node.addEventListener('click', e => { e.stopPropagation(); this.host.insertAt(slot, node.getBoundingClientRect()); });
         node.addEventListener('dragover', e => {
             if (!this.host.canDrop(slot)) return;
@@ -409,6 +419,8 @@ export class Canvas {
                 const visits = rounds ? `${rounds} round${rounds === 1 ? '' : 's'}` : run && run.visits > 1 && id !== 'start' ? `×${run.visits}` : '';
                 badge.className = `card-status ${status}`;
                 badge.textContent = `${visits ? visits + ' ' : ''}${icon}`;
+                const said = status === 'done' ? 'ran' : status === 'running' ? 'running now' : status === 'waiting' ? 'waiting here' : status === 'failed' ? 'failed here' : view ? 'not run' : '';
+                card.setAttribute('aria-label', [card.dataset.label, said && `${said}${visits ? ` ${visits.replace('×', '')}${rounds ? '' : ' times'}` : ''}`].filter(Boolean).join(', '));
                 badge.setAttribute('title', status === 'done' ? `Ran${run && run.visits > 1 ? ` ${run.visits} times` : ''}${run?.replayedOnly ? ' (in an earlier activation)' : ''}` : status);
             }
             if (view) {
@@ -476,8 +488,11 @@ export class Canvas {
 
     updateSelection() {
         const selected = this.host.selected();
-        for (const [id, card] of this.cards) card.classList.toggle('selected', id === selected);
+        for (const [id, card] of this.cards) { card.classList.toggle('selected', id === selected); if (id === selected) card.setAttribute('aria-current', 'true'); else card.removeAttribute('aria-current'); }
     }
+
+    /** Whether the step is drawn: not when it's inside one whose steps are hidden. */
+    shows(id: string) { return this.cards.has(id); }
 
     focusCard(id: string) { this.cards.get(id)?.focus({ preventScroll: true }); }
 
@@ -564,13 +579,6 @@ function branchLabels(block: Block, lists: ReturnType<typeof childLists>): strin
     }
     if (block.kind === 'event') return ['When it arrives', 'If nobody responds'];
     return lists.map(l => l.label);
-}
-
-function countInside(block: Block): number {
-    let n = 0;
-    const count = (b: Block) => { for (const l of childLists(b)) for (const x of l.blocks) { n++; count(x); } };
-    count(block);
-    return n;
 }
 
 /** An orthogonal path through the points with rounded corners. */
