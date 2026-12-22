@@ -508,6 +508,8 @@ export function planDeclarations(doc: Doc): DeclarationPlan {
             const reads = readsOf(block);
             const written = writeOf(block);
             for (const name of reads) if (!loopVars.has(name) && name !== written?.name) add(name, { path: here, write: false, read: true, blockId: block.id });
+            // Code that assigns a name needs it declared by then. It may not assign it every time, so it counts as a read.
+            if (block.kind === 'code') for (const name of assignedNames(block.code)) if (!loopVars.has(name) && !reads.has(name)) add(name, { path: here, write: false, read: true, blockId: block.id });
             if (written && !loopVars.has(written.name)) {
                 const inner = block.kind === 'event' && (block.onTimeoutMode ?? 'branch') === 'branch' && !!block.timeout;
                 add(written.name, { path: here, write: true, read: reads.has(written.name), blockId: block.id, inner, shape: shapeOfWrite(block) });

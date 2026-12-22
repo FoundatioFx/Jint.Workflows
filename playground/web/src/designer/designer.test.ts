@@ -353,6 +353,9 @@ describe('names in code', () => {
 
     it('finds what statements declare and assign', () => {
         expect(declaredNames('let a = 1, b = 2;\nconst { c, d: [e] } = x;\nfunction f() { const inner = 1; }')).toEqual(['a', 'b', 'c', 'e', 'f']);
+        expect(declaredNames('async function f() {}')).toEqual(['f']);
+        expect(declaredNames('class A {}')).toEqual(['A']);
+        expect(declaredNames('(function f() {})')).toEqual([]);
         expect(assignedNames('count++;\n[a, o.p] = [1, 2];\nx ??= 3;\nlet y = 0; y = 1;').sort()).toEqual(['a', 'count', 'x']);
     });
 });
@@ -520,6 +523,29 @@ describe('full review regressions', () => {
             await same('async function main(items) {\n    let last;\n    for (const item of items) {\n        console.log(last);\n        last = item;\n    }\n}\n', [[1, 2, 1]]);
             // Declared inside, so there is no value from the round before.
             await same('async function main(items) {\n    for (const item of items) {\n        let last;\n        console.log(last);\n        last = item;\n    }\n}\n', [[1, 2, 1]]);
+        });
+
+        it('declares a name before custom code first assigns it', async () => {
+            await same('async function main() {\n    let x;\n    ({ x } = { x: 1 });\n    console.log(typeof x);\n    x = 2;\n    return x;\n}\n');
+            // Assigned only on some rounds, in and outside the loop's own scope.
+            const loop = "if (item > 1) x = 'big';\n        console.log(x);\n        x = 'set';\n";
+            await same(`async function main(items) {\n    let x;\n    for (const item of items) {\n        ${loop}    }\n}\n`, [[1, 2, 1]]);
+            await same(`async function main(items) {\n    for (const item of items) {\n        let x;\n        ${loop}    }\n}\n`, [[1, 2, 1]]);
+            // Built from blocks, with nothing declaring it.
+            const doc = wf([
+                { kind: 'code', id: 'c', code: '({ x } = { x: 1 });' },
+                { kind: 'set', id: 's', name: 'x', value: { t: 'number', v: 2 } },
+                { kind: 'return', id: 'r', value: { t: 'ref', path: 'x' } },
+            ]);
+            expect(gen(doc)).toMatch(/let x;\s+\(\{ x \}[^]*\n\s+x = 2;/);
+        });
+
+        it('knows a function or class that is all the setup code there is', () => {
+            for (const setup of ['function helper(a) { return a + 1; }', 'class helper {}']) {
+                const doc = read(`${setup}\n\nasync function main(n) {\n    const y = ${setup.startsWith('class') ? 'new helper()' : 'helper(n)'};\n    return y;\n}\n`);
+                expect(errors(doc)).toEqual([]);
+                expect(scopeAt(doc, doc.body, 0).map(v => v.name)).toContain('helper');
+            }
         });
     });
 });
