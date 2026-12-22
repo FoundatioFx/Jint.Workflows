@@ -2,9 +2,9 @@
 // before anyone runs it.
 import { parse } from '@babel/parser';
 import { isIdentifier, RESERVED, type Catalog } from './catalog';
-import { codeNames } from './codegen';
 import { childLists, languageOf, parseDuration, type Block, type Condition, type Doc, type Value } from './model';
-import { lookupPath, scopeAt, type Variable } from './scope';
+import { codeNames } from './names';
+import { lookupPath, savedInside, scopeAt, type Variable } from './scope';
 
 export interface Problem {
     blockId?: string;
@@ -15,7 +15,11 @@ export interface Problem {
     field?: string;
 }
 
-const GLOBALS = new Set(['Math', 'JSON', 'Date', 'Number', 'String', 'Boolean', 'Array', 'Object', 'Promise', 'console', 'undefined', 'NaN', 'Infinity', 'parseInt', 'parseFloat', 'isNaN', 'encodeURIComponent', 'decodeURIComponent', 'Error', 'true', 'false', 'null', 'new', 'typeof', 'await', 'Intl', 'RegExp', 'Map', 'Set', 'Symbol', 'BigInt', 'this', 'in', 'of', 'instanceof', 'void', 'delete', 'async', 'function', 'return', 'if', 'else', 'const', 'let', 'var']);
+const GLOBALS = new Set(['Math', 'JSON', 'Date', 'Number', 'String', 'Boolean', 'Array', 'Object', 'Function', 'Promise', 'console', 'undefined', 'NaN', 'Infinity', 'globalThis', 'parseInt', 'parseFloat', 'isNaN', 'isFinite',
+    'encodeURIComponent', 'decodeURIComponent', 'encodeURI', 'decodeURI', 'Intl', 'Temporal', 'RegExp', 'Map', 'Set', 'WeakMap', 'WeakSet', 'Symbol', 'BigInt', 'Reflect', 'Proxy',
+    'Error', 'TypeError', 'RangeError', 'SyntaxError', 'ReferenceError', 'AggregateError', 'ArrayBuffer', 'DataView', 'Uint8Array', 'Int8Array', 'Uint16Array', 'Int16Array', 'Uint32Array', 'Int32Array', 'Float32Array', 'Float64Array', 'fetch']);
+/** Only workflows have these. */
+const WORKFLOW_GLOBALS = new Set(['sleep', 'waitForEvent', 'continueAsNew']);
 
 export function validate(doc: Doc, catalog: Catalog): Problem[] {
     const problems: Problem[] = [];
@@ -36,7 +40,7 @@ export function validate(doc: Doc, catalog: Catalog): Problem[] {
         const known = new Set(scope.map(x => x.name));
         const check = (code: string) => {
             for (const n of codeNames(code)) {
-                if (known.has(n) || GLOBALS.has(n) || fnNames.has(n)) continue;
+                if (known.has(n) || GLOBALS.has(n) || fnNames.has(n) || (doc.mode === 'workflow' && WORKFLOW_GLOBALS.has(n))) continue;
                 problems.push({ blockId: b.id, severity: 'error', field, message: `“${n}” isn't available here. Pick a value from the data picker.` });
             }
         };
@@ -107,16 +111,17 @@ export function validate(doc: Doc, catalog: Catalog): Problem[] {
                     }
                     if (!b.event.trim()) problems.push({ blockId: b.id, severity: 'error', field: 'event', message: 'Name the event to wait for.' });
                     checkValue(b, b.timeout, scope, 'timeout');
+                    if (b.timeout && b.onTimeoutMode === 'value') checkValue(b, b.timeoutValue, scope, 'timeoutValue');
                     name(b, b.saveAs, 'saveAs', 'reply');
                     break;
                 case 'if': case 'while':
-                    checkCondition(b, b.condition, scope);
+                    checkCondition(b, b.condition, b.kind === 'while' ? [...savedInside(b), ...scope] : scope);
                     break;
                 case 'switch':
                     if (empty(b.subject)) problems.push({ blockId: b.id, severity: 'error', field: 'subject', message: 'Pick the value to choose by.' });
                     checkValue(b, b.subject, scope, 'subject');
-                    if (!b.cases.length) problems.push({ blockId: b.id, severity: 'warning', message: 'Add a case.' });
-                    b.cases.forEach(c => { if (!c.values.length || c.values.every(empty)) problems.push({ blockId: b.id, severity: 'error', field: 'cases', message: 'Every case needs a value to match.' }); });
+                    if (!b.cases.length) problems.push({ blockId: b.id, severity: 'warning', message: 'Add a path.' });
+                    b.cases.forEach(c => { if (!c.values.length || c.values.every(empty)) problems.push({ blockId: b.id, severity: 'error', field: 'cases', message: 'Every path needs a value to match.' }); c.values.forEach(v => checkValue(b, v, scope, 'cases')); });
                     break;
                 case 'forEach':
                     if (empty(b.list)) problems.push({ blockId: b.id, severity: 'error', field: 'list', message: 'Pick the list to go through.' });
@@ -141,7 +146,7 @@ export function validate(doc: Doc, catalog: Catalog): Problem[] {
                 case 'set':
                     if (!b.name) problems.push({ blockId: b.id, severity: 'error', field: 'name', message: 'Name the value.' });
                     name(b, b.name, 'name', 'total');
-                    checkValue(b, b.value, b.name && !scope.some(v => v.name === b.name) ? scope : scope, 'value');
+                    checkValue(b, b.value, scope, 'value');
                     break;
                 case 'log': checkValue(b, b.message, scope, 'message'); break;
                 case 'return':
@@ -155,7 +160,7 @@ export function validate(doc: Doc, catalog: Catalog): Problem[] {
                     if (b.args.length !== doc.params.length) problems.push({ blockId: b.id, severity: 'warning', message: `The workflow takes ${doc.params.length} input${doc.params.length === 1 ? '' : 's'}; this passes ${b.args.length}.` });
                     break;
                 case 'code':
-                    try { parse(`async function f() {\n${b.code}\n}`, { plugins: languageOf(doc) === 'typescript' ? ['typescript'] : [], sourceType: 'module' }); }
+                    try { parse(ctx.loop ? `async function f() { for (;;) {\n${b.code}\n} }` : `async function f() {\n${b.code}\n}`, { plugins: languageOf(doc) === 'typescript' ? ['typescript'] : [], sourceType: 'module' }); }
                     catch (e) { problems.push({ blockId: b.id, severity: 'error', message: `This code has a mistake: ${(e as Error).message.replace(/\s*\(\d+:\d+\)$/, '')}` }); }
                     break;
             }

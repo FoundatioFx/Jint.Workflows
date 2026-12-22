@@ -275,7 +275,7 @@ test('the playground opens its script in the designer', async ({ page }) => {
 test('a workflow opens in the playground as code', async ({ page }) => {
     await open(page, 'drip');
     await page.getByRole('link', { name: 'Playground' }).click();
-    await expect(page).toHaveURL(/\/playground\/#code=/);
+    await expect(page).toHaveURL(/\/playground\/#example=/);
     await expect(page.locator('.view-lines')).toContainText("await sendEmail(user.email, 'Welcome aboard'");
     await expect(page.locator('#input')).toHaveValue(/user_42/);
 });
@@ -364,7 +364,7 @@ test('the gallery opens templates and blank designs in the language picked', asy
 test('a TypeScript workflow opens in the playground as JavaScript', async ({ page }) => {
     await open(page, 'drip', 'typescript');
     await page.getByRole('link', { name: 'Playground' }).click();
-    await expect(page).toHaveURL(/\/playground\/#code=/);
+    await expect(page).toHaveURL(/\/playground\/#example=/);
     await expect(page.locator('.view-lines')).toContainText('@param');
     await expect(page.locator('.view-lines')).not.toContainText('interface ');
 });
@@ -388,4 +388,127 @@ test('multiline text keeps its lines exactly, typed or pasted', async ({ page, c
     await card(page, 'Classify text').click();
     await card(page, 'Post to Slack').first().click();
     await expect(page.locator('.side').getByRole('textbox', { name: 'Message' })).toHaveText('Line one\nLine two\n\nAfter two blank lines');
+});
+
+const selectedTitles = (page: Page) => page.locator('.card .card-title').allTextContents();
+
+async function openCode(page: Page, code: string) {
+    await page.goto(url);
+    const gallery = page.locator('.gallery');
+    await gallery.locator('summary', { hasText: 'Open hand-written code' }).click();
+    await gallery.locator('.paste-code').fill(code);
+    await gallery.getByRole('button', { name: 'Open', exact: true }).click();
+    await expect(gallery).toBeHidden();
+}
+
+test('Alt and the arrow keys move a step', async ({ page }) => {
+    await open(page);
+    const before = await selectedTitles(page);
+    await card(page, 'Ask AI').first().click();
+    await page.keyboard.press('Alt+ArrowUp');
+    await expect.poll(() => selectedTitles(page)).not.toEqual(before);
+    await page.keyboard.press('Alt+ArrowDown');
+    await expect.poll(() => selectedTitles(page)).toEqual(before);
+});
+
+test('shortcuts leave the design alone while a dialog is open', async ({ page }) => {
+    await open(page);
+    await expect(page.locator('.run-button')).toBeEnabled({ timeout: 30_000 });
+    await card(page, 'Post to Slack').first().click();
+    const count = await page.locator('.card').count();
+    await page.locator('.run-button').click();
+    const dialog = page.locator('.run-dialog');
+    await dialog.getByRole('button', { name: 'Start the run' }).focus();
+    await page.keyboard.press('Delete');
+    await expect(page.locator('.card')).toHaveCount(count);
+    await page.keyboard.press('Escape');
+    await expect(dialog).toBeHidden();
+});
+
+test('a wait made in custom code can be answered from the panel', async ({ page }) => {
+    await openCode(page, "async function main() {\n    const [a] = [await waitForEvent('go')];\n    return a;\n}");
+    await expect(page.locator('.card.kind-code')).toBeVisible();
+    await startRun(page);
+    const waiting = page.locator('.run-waiting');
+    await expect(waiting).toContainText('Waiting for “go”');
+    await waiting.getByRole('button', { name: 'Send it' }).click();
+    await expect(page.locator('.status-pill')).toHaveText(/Finished/);
+});
+
+test('a run that continues as new offers the next run', async ({ page }) => {
+    await openCode(page, "async function main(n) {\n    if (n >= 1) return 'done';\n    continueAsNew(1);\n}");
+    await startRun(page);
+    const next = page.locator('.run-waiting').getByRole('button', { name: 'Start the next run' });
+    await next.click();
+    await expect(page.locator('.status-pill')).toHaveText(/Finished/);
+});
+
+test('opening another example mid-run drops the old answer', async ({ page }) => {
+    await page.goto('/playground/#example=agent');
+    await expect(page.locator('#run')).toBeEnabled({ timeout: 30_000 });
+    await page.locator('#run').click();
+    await page.locator('#examples').selectOption('hello');
+    await expect(page.locator('#run')).toBeEnabled({ timeout: 30_000 });
+    await expect(page.locator('#timeline')).toBeEmpty();
+    await page.locator('#run').click();
+    await expect(page.locator('#waiting')).toBeVisible();
+});
+
+test('both pages fit a phone', async ({ page }) => {
+    await page.setViewportSize({ width: 375, height: 800 });
+    const width = () => page.evaluate(() => document.documentElement.scrollWidth);
+    await open(page);
+    await expect(page.locator('.run-button')).toBeInViewport({ ratio: 1 });
+    expect(await width()).toBeLessThanOrEqual(375);
+    expect((await page.locator('.doc-title').boundingBox())!.width).toBeGreaterThan(100);
+    // The buttons don't sit on top of each other during a run either.
+    await startRun(page);
+    const back = (await page.getByRole('button', { name: 'Back to editing' }).boundingBox())!;
+    const badge = (await page.locator('.mode-badge').boundingBox())!;
+    expect(badge.y >= back.y + back.height || badge.x + badge.width <= back.x).toBe(true);
+    await page.goto('/playground/');
+    await expect(page.locator('#run')).toBeInViewport({ ratio: 1 });
+    expect(await width()).toBeLessThanOrEqual(375);
+});
+
+test("sample data that isn't JSON can't be run", async ({ page }) => {
+    await openCode(page, 'async function main(data) {\n    return data;\n}');
+    await expect(page.locator('.run-button')).toBeEnabled({ timeout: 30_000 });
+    await page.locator('.run-button').click();
+    const dialog = page.locator('.run-dialog');
+    const start = dialog.getByRole('button', { name: 'Start the run' });
+    const json = dialog.locator('textarea:visible').first();
+    await json.fill('{ nope');
+    await expect(start).toBeDisabled();
+    await json.fill('{"ok":true}');
+    await expect(start).toBeEnabled();
+});
+
+test('opening something else can be undone', async ({ page }) => {
+    await open(page);
+    const title = page.locator('.doc-title');
+    await title.fill('My approval flow');
+    await card(page, 'Post to Slack').first().click();
+    await page.keyboard.press('Delete');
+    await expect(card(page, 'Post to Slack')).toHaveCount(1);
+    await expect(page.locator('.status-line')).toHaveText('Saved in this browser');
+
+    await page.getByRole('button', { name: 'New' }).click();
+    await page.locator('.gallery').getByRole('button', { name: /Score a sales lead/ }).click();
+    await expect(title).toHaveValue('Score a sales lead');
+    await page.getByRole('button', { name: 'Bring back “My approval flow”' }).click();
+    await expect(title).toHaveValue('My approval flow');
+    await expect(page.locator('.mode-badge')).toHaveText('Workflow · JavaScript');
+    // The changes made before are still there to undo.
+    await page.locator('.canvas').click({ position: { x: 5, y: 5 } });
+    await page.keyboard.press('Control+z');
+    await expect(card(page, 'Post to Slack')).toHaveCount(2);
+
+    // A link too.
+    await page.evaluate(() => { location.hash = '#example=agent'; });
+    await expect(title).toHaveValue('AI agent patterns');
+    await page.getByRole('button', { name: 'Undo' }).click();
+    await expect(title).toHaveValue('My approval flow');
+    await page.getByRole('button', { name: 'Redo' }).click();
+    await expect(title).toHaveValue('AI agent patterns');
 });

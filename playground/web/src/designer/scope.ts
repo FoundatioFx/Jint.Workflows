@@ -1,6 +1,7 @@
 // What values are available at a point in the flow, and their shapes. Drives the data picker,
 // validation and the TypeScript types of hoisted declarations.
 import type { Catalog } from './catalog';
+import { declaredNames } from './names';
 import { childLists, type Block, type Doc, type Shape, type Value } from './model';
 
 export interface Variable {
@@ -77,7 +78,7 @@ const iconOf = (block: Block) => block.kind === 'call' ? activeCatalog?.function
  */
 export function scopeAt(doc: Doc, list: Block[], index: number): Variable[] {
     const vars: Variable[] = doc.params.map(p => ({ name: p.name, shape: p.shape, source: 'Input', icon: 'play' }));
-    for (const name of preludeConstants(doc.prelude)) vars.push({ name, shape: ANY, source: 'Setup code', icon: 'code' });
+    for (const name of declaredNames(doc.prelude)) vars.push({ name, shape: ANY, source: 'Setup code', icon: 'code' });
     const add = (v: Variable) => {
         const existing = vars.findIndex(x => x.name === v.name);
         if (existing >= 0) vars.splice(existing, 1);
@@ -99,6 +100,7 @@ export function scopeAt(doc: Doc, list: Block[], index: number): Variable[] {
             const inside = lists.find(l => contains(l.blocks));
             if (!inside) {
                 saved(block);
+                if (block.kind === 'code') for (const name of declaredNames(block.code)) add({ name, shape: ANY, source: 'Custom code', blockId: block.id, icon: 'code' });
                 for (const l of lists) everything(l.blocks);
                 continue;
             }
@@ -111,12 +113,29 @@ export function scopeAt(doc: Doc, list: Block[], index: number): Variable[] {
             if (block.kind === 'repeat') add({ name: block.counter, shape: { type: 'number' }, source: 'Round number', blockId: block.id, icon: 'repeat-1' });
             // Other branches (the No path, a parallel branch) haven't run when this one does.
             if (block.kind === 'try' && inside.key === 'handler') add({ name: block.errorName, shape: { type: 'object', fields: [{ name: 'name', shape: { type: 'string' } }, { name: 'message', shape: { type: 'string' } }] }, source: 'The error', blockId: block.id, icon: 'octagon-x' });
-            return visit(inside.blocks);
+            const found = visit(inside.blocks);
+            // What the rest of the loop saves is there too, from the round before.
+            if (isLoop(block)) for (const v of savedInside(block)) if (!vars.some(x => x.name === v.name)) vars.push(v);
+            return found;
         }
         return blocks === list;
     };
     visit(doc.body);
     return vars;
+}
+
+const isLoop = (block: Block) => block.kind === 'forEach' || block.kind === 'repeat' || block.kind === 'while';
+
+/** The values a loop's steps save, which its next round (and a `while` condition) can see. */
+export function savedInside(loop: Block): Variable[] {
+    const found = new Map<string, Variable>();
+    const visit = (block: Block) => {
+        const name = block.kind === 'call' || block.kind === 'event' ? block.saveAs : block.kind === 'set' ? block.name : undefined;
+        if (name && !found.has(name)) found.set(name, { name, shape: shapeOfWrite(block) ?? ANY, source: 'From the round before', blockId: block.id, icon: 'repeat' });
+        for (const l of childLists(block)) l.blocks.forEach(visit);
+    };
+    for (const l of childLists(loop)) l.blocks.forEach(visit);
+    return [...found.values()];
 }
 
 /** Leaf paths of a variable for the data picker: `review`, `review.score`, `review.feedback`. */
@@ -129,11 +148,6 @@ export function pathsOf(v: Variable, max = 30): { path: string; shape: Shape }[]
     };
     walk(v.name, v.shape, 0);
     return out;
-}
-
-export function preludeConstants(prelude?: string): string[] {
-    if (!prelude) return [];
-    return [...prelude.matchAll(/(?:^|\n)\s*(?:export\s+)?(?:const|let|var|function|async function|class)\s+([A-Za-z_$][\w$]*)/g)].map(m => m[1]);
 }
 
 export function describeShape(shape: Shape): string {

@@ -10,17 +10,18 @@ export class StripError extends Error {
 }
 
 export function stripTypes(code: string): string {
-    const ast = parse(code, { sourceType: 'unambiguous', plugins: ['typescript'], errorRecovery: false });
+    const ast = parse(code, { sourceType: 'unambiguous', plugins: ['typescript'], errorRecovery: false, createParenthesizedExpressions: true });
     const chars = code.split('');
     const blank = (start: number, end: number, newlines = false) => {
         for (let i = start; i < end; i++) if (newlines || (chars[i] !== '\n' && chars[i] !== '\r')) chars[i] = ' ';
     };
-    const visit = (node: t.Node | null | undefined, parent?: t.Node) => {
+    const visit = (node: t.Node | null | undefined) => {
         if (!node || typeof node.type !== 'string') return;
         switch (node.type) {
             case 'TSInterfaceDeclaration':
             case 'TSTypeAliasDeclaration':
             case 'TSDeclareFunction':
+            case 'TSDeclareMethod':
                 blank(node.start!, node.end!);
                 return;
             case 'TSModuleDeclaration':
@@ -57,19 +58,20 @@ export function stripTypes(code: string): string {
                 return;
             case 'TSAsExpression':
             case 'TSSatisfiesExpression':
-                visit(node.expression, node);
+                visit(node.expression);
                 blank(node.expression.end!, node.end!);
                 return;
             case 'TSNonNullExpression':
-                visit(node.expression, node);
+                visit(node.expression);
                 blank(node.end! - 1, node.end!);
                 return;
             case 'TSTypeAssertion':
-                blank(node.start!, node.expression.start!);
-                visit(node.expression, node);
+                // `return <T>` with a type over several lines: a line break left behind would end the statement.
+                blank(node.start!, node.expression.start!, true);
+                visit(node.expression);
                 return;
             case 'TSInstantiationExpression':
-                visit(node.expression, node);
+                visit(node.expression);
                 blank(node.expression.end!, node.end!);
                 return;
             case 'Identifier':
@@ -82,6 +84,7 @@ export function stripTypes(code: string): string {
                 break;
             case 'ArrowFunctionExpression':
                 // The arrow can't start a new line, so a return type that spans lines is blanked newlines and all.
+                if (startsWithObject(node.body)) throw new StripError('Put the object in parentheses: => ({ … }) as Type.', node.body.start!);
                 if (node.returnType) { blank(node.returnType.start!, node.returnType.end!, true); node.returnType = null; }
                 break;
             case 'TSIndexSignature':
@@ -98,6 +101,11 @@ export function stripTypes(code: string): string {
             case 'ClassPrivateProperty':
                 if (node.type !== 'ClassPrivateProperty' && (node.abstract || (node.type === 'ClassProperty' && node.declare))) { blank(node.start!, node.end!); return; }
                 stripModifiers(code, node, blank);
+                // name?: string, name!: string and method?()
+                if (node.type !== 'ClassMethod' ? node.optional || node.definite : node.optional) {
+                    const mark = /^\s*\]?\s*[?!]/.exec(code.slice(node.key.end!));
+                    if (mark) blank(node.key.end! + mark[0].length - 1, node.key.end! + mark[0].length);
+                }
                 break;
         }
         // function f(this: Window, a) — the `this` parameter only exists for the type checker.
@@ -115,10 +123,9 @@ export function stripTypes(code: string): string {
         for (const key of Object.keys(node) as (keyof t.Node)[]) {
             if (key === 'leadingComments' || key === 'trailingComments' || key === 'innerComments' || key === 'loc' || key === 'extra') continue;
             const value = (node as unknown as Record<string, unknown>)[key];
-            if (Array.isArray(value)) for (const v of value) visit(v as t.Node, node);
-            else if (value && typeof value === 'object' && 'type' in (value as object)) visit(value as t.Node, node);
+            if (Array.isArray(value)) for (const v of value) visit(v as t.Node);
+            else if (value && typeof value === 'object' && 'type' in (value as object)) visit(value as t.Node);
         }
-        void parent;
     };
     visit(ast.program);
     return chars.join('');
@@ -128,4 +135,12 @@ function stripModifiers(code: string, node: t.Node & { key: t.Node }, blank: (s:
     // public/private/protected/readonly/override before the member name.
     const head = code.slice(node.start!, node.key.start!);
     for (const m of head.matchAll(/\b(public|private|protected|readonly|override)\b/g)) blank(node.start! + m.index!, node.start! + m.index! + m[0].length);
+}
+
+/** `() => <T>{ … }`: without the type, the object would read as the function's body. */
+function startsWithObject(body: t.Node): boolean {
+    let node = body;
+    let typed = false;
+    while (node.type === 'TSTypeAssertion' || (typed && (node.type === 'TSAsExpression' || node.type === 'TSSatisfiesExpression' || node.type === 'TSNonNullExpression'))) { typed = true; node = node.expression; }
+    return typed && node.type === 'ObjectExpression';
 }

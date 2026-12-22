@@ -18,7 +18,7 @@ type Response = {
     stateJson?: string; stateBytes: number; runId?: string; parentRunId?: string;
     suspensions: Suspension[]; journal: JournalEntry[]; logs: Log[]; nowMs: number; elapsedMs: number;
 };
-type Request = { action: 'start' | 'resume' | 'event' | 'timeout'; script: string; entryPoint: string; argsJson?: string; stateJson?: string; nowMs: number; eventName?: string; payloadJson?: string };
+type Request = { action: 'start' | 'resume' | 'event' | 'timeout'; script: string; entryPoint: string; argsJson?: string; stateJson?: string; nowMs: number; eventName?: string; payloadJson?: string; suspensionId?: number };
 type Example = { id: string; name: string; file: string; args: unknown[]; description: string; events?: Record<string, string>; code: string };
 type Activation = { label: string; detail?: string; response: Response; replayed: number; scriptChanged: boolean };
 type Saved = { version: 1; example: string; code: Record<string, string>; args: Record<string, string> };
@@ -131,7 +131,7 @@ function failure(name: string, message: string): Response {
     return { status: 'Error', error: { name, message }, stateBytes: 0, suspensions: [], journal: [], logs: [], nowMs: clock, elapsedMs: 0 };
 }
 async function activate(request: Request): Promise<Response> {
-    await ready;
+    try { await ready; } catch { return failure('RuntimeError', "The .NET runtime couldn't start in this browser. Check your connection and reload the page to try again."); }
     const id = nextId++;
     return new Promise(resolve => {
         const timer = setTimeout(() => {
@@ -166,7 +166,7 @@ function formatSpan(ms: number) {
 const bytes = (n: number) => n < 1024 ? `${n} B` : `${(n / 1024).toFixed(1)} KB`;
 
 async function run() {
-    if (busy || !current) return;
+    if (busy || !current || $<HTMLButtonElement>('run').disabled) return;
     let argsJson = $<HTMLTextAreaElement>('input').value.trim() || '[]';
     try {
         const parsed = JSON.parse(argsJson);
@@ -181,17 +181,18 @@ async function run() {
 
 async function step(label: string, detail: string | undefined, request: Request) {
     if (!session) return;
+    // Opening another example (or Reset) while this runs replaces the session: this answer isn't for it.
+    const own = session;
     busy = true;
     setBusy(true);
     const previous = session.last;
     const replayed = request.action === 'start' || previous?.status === 'ContinuedAsNew' ? 0 : (previous?.journal.filter(e => !e.pending).length ?? 0);
-    const response = await activate(request);
+    const response = await activate(request).finally(() => { busy = false; setBusy(false); });
+    if (session !== own) { render(); return; }
     clock = Math.max(clock, response.nowMs || clock);
     session.activations.push({ label, detail, response, replayed, scriptChanged: request.action !== 'start' && request.script !== session.startScript });
     session.last = response;
     if (response.stateJson) session.state = response.stateJson;
-    busy = false;
-    setBusy(false);
     render();
 }
 
@@ -280,7 +281,7 @@ function renderSuspensions(last?: Response) {
                         clock += minute;
                         return resume(`Event '${eventName}' raised`, input.value.length > 60 ? input.value.slice(0, 60) + '…' : input.value, 'event', { eventName, payloadJson: input.value || 'null', nowMs: clock });
                     }),
-                    s.resumeAtMs !== undefined && button('Time out', false, () => { clock = Math.max(clock, s.resumeAtMs!); return resume(`'${name}' timed out`, undefined, 'timeout', { nowMs: clock }); }))));
+                    s.resumeAtMs !== undefined && button('Time out', false, () => { clock = Math.max(clock, s.resumeAtMs!); return resume(`'${name}' timed out`, undefined, 'timeout', { nowMs: clock, suspensionId: s.id }); }))));
         } else {
             const isRetry = s.kind === 'retry';
             box.append(el('div', { className: 'suspension' },
@@ -289,7 +290,7 @@ function renderSuspensions(last?: Response) {
                 el('p', { className: 'suspension-detail', textContent: s.resumeAtMs !== undefined ? `${isRetry ? 'Retries' : 'Fires'} ${when}. Your host would schedule a resume for then.` : 'Waiting for the host to resume it.' }),
                 el('div', { className: 'suspension-actions' }, button(isRetry ? 'Retry now ▸' : 'Skip ahead ▸', true, () => {
                     if (s.resumeAtMs !== undefined) clock = Math.max(clock, s.resumeAtMs);
-                    return resume(isRetry ? `Retried ${s.name}` : 'Timer fired', s.resumeAtMs !== undefined && due! > 0 ? `skipped ${formatSpan(due!)} ahead` : undefined, 'resume', { nowMs: clock });
+                    return resume(isRetry ? `Retried ${s.name}` : 'Timer fired', s.resumeAtMs !== undefined && due! > 0 ? `skipped ${formatSpan(due!)} ahead` : undefined, 'resume', { nowMs: clock, suspensionId: s.id });
                 }))));
         }
     }
@@ -444,8 +445,7 @@ $('share').onclick = async () => {
     if (!current) return;
     const code = await encodeShare({ e: current.id, c: scriptModel.getValue(), a: $<HTMLTextAreaElement>('input').value });
     const url = `${location.origin}${location.pathname}#code=${code}`;
-    history.replaceState(null, '', `#code=${code}`);
-    copy(url, 'Link copied');
+    copy(url, 'Link copied', () => { history.replaceState(null, '', `#code=${code}`); toast('The browser blocked copying. The link is in the address bar.'); });
 };
 $('open-designer').onclick = async () => {
     if (!current) return;
@@ -453,8 +453,9 @@ $('open-designer').onclick = async () => {
     const src = await encodeShare({ c: scriptModel.getValue(), a: $<HTMLTextAreaElement>('input').value, n: current.name });
     location.href = `${import.meta.env.BASE_URL}designer/#src=${src}`;
 };
-function copy(text: string, message: string) {
-    navigator.clipboard.writeText(text).then(() => toast(message, true), () => toast('Copying was blocked by the browser.'));
+function copy(text: string, message: string, blocked = () => toast('Copying was blocked by the browser.')) {
+    // Not there at all on a page served over plain http.
+    (navigator.clipboard?.writeText(text) ?? Promise.reject()).then(() => toast(message, true), blocked);
 }
 let toastTimer: ReturnType<typeof setTimeout> | undefined;
 function toast(message: string, ok = false) {
@@ -476,6 +477,8 @@ async function fromHash() {
             const data = await decodeShare(shared);
             const example = examples.find(e => e.id === data.e) ?? examples[0];
             load(example, data.c ?? example.code, data.a ?? argsText(example));
+            // Opened once: a reload shouldn't put the link's version over what you've changed since.
+            history.replaceState(null, '', `#example=${example.id}`);
             return;
         } catch { toast("That shared link couldn't be read."); }
     }

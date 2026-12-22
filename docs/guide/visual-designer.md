@@ -57,6 +57,10 @@ Open **Code** to see what the diagram builds, side by side. Select a step and it
 
 Code with no block, like a helper function or an unusual loop, becomes a *Custom code* block that keeps the code exactly as written, so opening code in the designer never loses anything. All of the playground's examples open with no custom code at all.
 
+A design has one set of names. When code uses a name again in an inner block for a different value, the inner one gets a name of its own (`total` becomes `total2`). A value that only a loop's steps use starts fresh each round, unless a step reads it before the step that sets it.
+
+Opening a template, an example or a shared link replaces the design you have. **Undo** brings it back, until you reload the page.
+
 You never choose between `const` and `let`. The designer declares each value where a reader would expect it: `const` at the step that saves it, `let` when it's saved again later (the draft in an evaluate-and-revise loop), and above the branch or loop when it's set inside one and used after it.
 
 ## Watching it run
@@ -65,7 +69,7 @@ Press **Run** to try it in the browser with the playground's pretend steps: no r
 
 - Steps that ran get a check mark, and the path between them turns green and moves. Branches that didn't run fade once the run is over. Steps in a loop count how many times they ran.
 - The step running now pulses, and the view follows it.
-- A step that's waiting shows what it's waiting for next to it, with the buttons your app would press: **Send it** for an event (with a form for its data), **Let it time out**, **Skip ahead** for a timer, **Retry now** for a step that failed and is retrying later. With *Skip waits automatically* on, timers and retries skip ahead by themselves, so a week-long drip plays through in seconds.
+- A step that's waiting shows what it's waiting for next to it, with the buttons your app would press: **Send it** for an event (with a form for its data), **Let it time out**, **Skip ahead** for a timer, **Retry now** for a step that failed and is retrying later. Waits made in custom code have the same buttons in the panel on the right. With *Skip waits automatically* on, timers and retries skip ahead by themselves, so a week-long drip plays through in seconds.
 - Click any step to see what it was given and what it gave back, call by call for steps in a loop, and whether it ran this time or came from the journal.
 
 Each time the run wakes up, it's a fresh engine built from the saved JSON, replaying the journal before carrying on. The activity list on the right shows each activation, the steps answered from the journal, and the steps that really ran.

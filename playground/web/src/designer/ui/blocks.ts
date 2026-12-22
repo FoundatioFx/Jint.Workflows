@@ -1,7 +1,8 @@
 // The built-in blocks (logic, timing, values) next to the catalog's steps: how each is named,
 // drawn and described, and the block a fresh one starts as.
 import type { Catalog, CatalogFunction } from '../catalog';
-import { describeDuration, newId, type Block, type BlockKind, type Condition, type Mode, type Rule, type TextPart, type Value } from '../model';
+import { isPath } from '../codegen';
+import { describeDuration, newId, type Block, type Condition, type Mode, type Rule, type Value } from '../model';
 
 export interface PaletteItem {
     key: string;
@@ -17,11 +18,6 @@ export interface PaletteItem {
 
 const C = {
     logic: '#eab308', loop: '#f97316', time: '#ec4899', value: '#64748b', finish: '#22c55e', fail: '#ef4444', code: '#475569', parallel: '#06b6d4',
-};
-
-export const KIND_COLORS: Partial<Record<BlockKind, string>> = {
-    if: C.logic, switch: C.logic, forEach: C.loop, repeat: C.loop, while: C.loop, break: C.loop, parallel: C.parallel, try: C.fail,
-    wait: C.time, event: C.time, set: C.value, log: C.value, return: C.finish, fail: C.fail, continueAsNew: C.finish, code: C.code,
 };
 
 const emptyRule = (): Rule => ({ left: { t: 'ref', path: '' }, op: 'eq', right: { t: 'text', parts: [] } });
@@ -82,7 +78,7 @@ export function phraseOf(value: Value | undefined, quoteText = true): Phrase {
             if (!value.parts.length) return ['(empty)'];
             const out: Phrase = [];
             if (quoteText) out.push('“');
-            for (const p of value.parts) out.push(typeof p === 'string' ? p : { chip: p.expr, kind: isPathExpr(p.expr) ? 'ref' : 'code' });
+            for (const p of value.parts) out.push(typeof p === 'string' ? p : { chip: p.expr, kind: isPath(p.expr.trim()) ? 'ref' : 'code' });
             if (quoteText) out.push('”');
             return out;
         }
@@ -95,8 +91,6 @@ export function phraseOf(value: Value | undefined, quoteText = true): Phrase {
         case 'expr': return [{ chip: value.code, kind: 'code' }];
     }
 }
-
-const isPathExpr = (code: string) => /^[A-Za-z_$][\w$]*(\.[A-Za-z_$][\w$]*|\[\d+\])*$/.test(code.trim());
 
 export const OPERATORS: { op: Rule['op']; label: string; needsRight: boolean; for?: string[] }[] = [
     { op: 'eq', label: 'is', needsRight: true },
@@ -177,5 +171,3 @@ export function summarize(block: Block, catalog: Catalog): { title: string; summ
 export function textOf(phrase: Phrase): string {
     return phrase.map(p => typeof p === 'string' ? p : p.chip).join('');
 }
-
-export const partsToText = (parts: TextPart[]) => parts.map(p => typeof p === 'string' ? p : `{${p.expr}}`).join('');

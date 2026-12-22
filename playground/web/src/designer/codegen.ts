@@ -4,6 +4,7 @@
 import { parseExpression } from '@babel/parser';
 import type { Catalog, CatalogFunction } from './catalog';
 import { childLists, languageOf, walk, type Block, type Condition, type Doc, type Param, type Rule, type Shape, type TextPart, type Value } from './model';
+import { assignedNames, codeNames, declaredNames, namesIn } from './names';
 import { shapeOfWrite } from './scope';
 
 export interface BlockRange { id: string; start: number; end: number }
@@ -24,7 +25,6 @@ class Writer {
     private depth = 0;
     readonly ranges: BlockRange[] = [];
 
-    get offset() { return this.out.length; }
     get pad() { return INDENT.repeat(this.depth); }
     line(text = '') { this.out += text ? this.pad + text + '\n' : '\n'; }
     raw(text: string) { this.out += text; }
@@ -139,9 +139,10 @@ function emitBlock(block: Block, ctx: Ctx) {
                 typed(`${assign(ctx, block.id, block.saveAs)}${call};`);
                 emitList(block.received ?? [], ctx);
                 w.dedent();
-                w.line('} catch (error) {');
+                const error = timeoutErrorName(block);
+                w.line(`} catch (${error}) {`);
                 w.indent();
-                w.line(`if (error.name !== 'TimeoutError') throw error;`);
+                w.line(`if (${error}.name !== 'TimeoutError') throw ${error};`);
                 emitList(block.onTimeout ?? [], ctx);
                 w.dedent();
                 w.line('}');
@@ -211,7 +212,7 @@ function emitBlock(block: Block, ctx: Ctx) {
             break;
         }
         case 'forEach':
-            w.line(`for (const ${block.item} of ${valueCode(block.list)}) {`);
+            w.line(`for (${freeNames(block.body).assigns.has(block.item) ? 'let' : 'const'} ${block.item} of ${valueCode(block.list)}) {`);
             emitBody(block.body, ctx);
             break;
         case 'repeat':
@@ -281,7 +282,8 @@ function emitBlock(block: Block, ctx: Ctx) {
             { const prefix = assign(ctx, block.id, block.name); w.line(`${prefix}${valueCode(block.value, w.pad, w.pad.length + prefix.length)};`); }
             break;
         case 'log':
-            w.line(`console.${block.level}(${valueCode(block.message)});`);
+            // `console.log(a, b)` keeps its arguments as one piece of code.
+            w.line(`console.${block.level}(${block.message.t === 'expr' ? block.message.code.trim() || 'undefined' : valueCode(block.message)});`);
             break;
         case 'return':
             w.line(block.value ? `return ${valueCode(block.value, w.pad, w.pad.length + 7)};` : 'return;');
@@ -345,8 +347,17 @@ export function valueCode(value: Value, pad = '', column = pad.length): string {
         case 'ref': return isPath(value.path) ? value.path : `(${value.path})`;
         case 'list': return `[${value.items.map(v => valueCode(v)).join(', ')}]`;
         case 'object': return objectCode(value.entries, pad, column);
-        case 'expr': return value.code.trim() || 'undefined';
+        case 'expr': return isSequence(value.code) ? `(${value.code.trim()})` : value.code.trim() || 'undefined';
     }
+}
+
+/** `a, b`: one value where it's written, but two arguments or items once it's put next to others. */
+function isSequence(code: string) {
+    if (!code.includes(',')) return false;
+    try {
+        const node = parseExpression(code, { plugins: ['typescript'] });
+        return node.type === 'SequenceExpression' && !(node.extra as { parenthesized?: boolean } | undefined)?.parenthesized;
+    } catch { return false; }
 }
 
 function objectCode(entries: { key: string; value: Value }[], pad: string, column: number): string {
@@ -459,7 +470,8 @@ function paramCode(p: Param, ts: boolean, typeNames: Map<string, string>): strin
 // ---- Declarations ----
 // Saved values are declared where a reader expects them: `const` at the step that saves it,
 // `let` when it's saved more than once, or hoisted (`let x;`) above the block that contains every
-// use when the value is set inside a branch or loop and read after it.
+// use when the value is set inside a branch or loop and read after it. A value only used inside a
+// loop starts fresh each round, unless a step reads it before the step that sets it.
 
 interface DeclarationPlan {
     /** `blockId:name` -> how the block declares it. Missing means plain assignment. */
@@ -472,12 +484,13 @@ type Path = { list: Block[]; index: number }[];
 export function planDeclarations(doc: Doc): DeclarationPlan {
     const plan: DeclarationPlan = { declareAt: new Map(), hoistBefore: new Map() };
     const fixed = new Set(doc.params.map(p => p.name));
-    for (const name of preludeNames(doc.prelude)) fixed.add(name);
+    // Setup code's constants can't be assigned: a step that saves to the same name makes its own.
+    if (doc.prelude) for (const name of namesIn(doc.prelude).mutable) fixed.add(name);
     // Custom code may declare names itself, or change them in ways the designer can't see (count++, x ??= y).
     const inCode = new Set<string>();
     walk(doc.body, b => {
         if (b.kind !== 'code') return;
-        for (const name of preludeNames(b.code)) fixed.add(name);
+        for (const name of declaredNames(b.code)) fixed.add(name);
         for (const name of assignedNames(b.code)) inCode.add(name);
     });
     type Use = { path: Path; write: boolean; read: boolean; blockId: string; inner?: boolean; shape?: Shape };
@@ -538,7 +551,7 @@ export function planDeclarations(doc: Doc): DeclarationPlan {
                 plan.declareAt.set(`${direct.blockId}:${name}`, writes.length > 1 || inCode.has(name) ? 'let' : 'const');
                 continue;
             }
-        } else {
+        } else if (list[0].read) {
             // Read before it's set: inside a loop that means the previous round's value, so declare it outside the
             // nearest loop (and the loops around that one), however deep in ifs the read is.
             const isLoop = (b: Block) => b.kind === 'forEach' || b.kind === 'repeat' || b.kind === 'while';
@@ -603,38 +616,32 @@ export function valueNames(value: Value): string[] {
     }
 }
 
-/** Identifiers an expression reads, roughly: skips property names, strings and comments. */
-export function codeNames(code: string): string[] {
-    const stripped = code
-        .replace(/\/\/.*$/gm, '')
-        .replace(/\/\*[\s\S]*?\*\//g, '')
-        .replace(/'(?:\\.|[^'\\])*'|"(?:\\.|[^"\\])*"/g, '""')
-        .replace(/`(?:\\.|\$\{([^}]*)\}|[^`\\])*`/g, (m) => ' ' + [...m.matchAll(/\$\{([^}]*)\}/g)].map(x => x[1]).join(' ') + ' ');
-    const names = new Set<string>();
-    // Parameters of arrow functions inside the expression aren't reads from outside.
-    const local = new Set<string>();
-    for (const m of stripped.matchAll(/(?:\(([^()]*)\)|([A-Za-z_$][\w$]*))\s*=>/g)) {
-        for (const n of (m[1] ?? m[2]).split(',')) { const name = n.trim().replace(/[:=].*$/, '').trim(); if (name) local.add(name); }
+/** What a list of steps uses, assigns and declares, not counting names that only exist inside it. */
+function freeNames(blocks: Block[]): { reads: Set<string>; assigns: Set<string> } {
+    const reads = new Set<string>();
+    const assigns = new Set<string>();
+    for (const b of blocks) {
+        for (const n of readsOf(b)) reads.add(n);
+        const written = writeOf(b);
+        if (written) assigns.add(written.name);
+        if (b.kind === 'code') for (const n of [...assignedNames(b.code), ...declaredNames(b.code)]) assigns.add(n);
+        const own = b.kind === 'forEach' ? b.item : b.kind === 'repeat' ? b.counter : undefined;
+        for (const list of childLists(b)) {
+            const inner = freeNames(list.blocks);
+            const hidden = b.kind === 'try' && list.key === 'handler' ? b.errorName : own;
+            for (const n of inner.reads) if (n !== hidden) reads.add(n);
+            for (const n of inner.assigns) if (n !== hidden) assigns.add(n);
+        }
     }
-    for (const m of stripped.matchAll(/(?<![.\w$])([A-Za-z_$][\w$]*)/g)) {
-        const after = stripped.slice(m.index! + m[0].length);
-        if (/^\s*:(?!:)/.test(after) && /[{,]\s*$/.test(stripped.slice(0, m.index))) continue; // object key
-        if (!local.has(m[1])) names.add(m[1]);
-    }
-    return [...names];
+    return { reads, assigns };
 }
 
-/** Names code assigns to: `x = `, `x += `, `x ??= `, `x++`, `--x`, `[a, b] = `. */
-export function assignedNames(code: string): string[] {
-    const names = new Set<string>();
-    const stripped = code.replace(/'(?:\\.|[^'\\])*'|"(?:\\.|[^"\\])*"|`(?:\\.|[^`\\])*`/g, '""');
-    for (const m of stripped.matchAll(/(?<![.\w$])([A-Za-z_$][\w$]*)\s*(?:\*\*|<<|>>>?|\?\?|&&|\|\||[-+*/%&|^])?=(?![=>])/g)) names.add(m[1]);
-    for (const m of stripped.matchAll(/(?:\+\+|--)\s*([A-Za-z_$][\w$]*)|(?<![.\w$])([A-Za-z_$][\w$]*)\s*(?:\+\+|--)/g)) names.add(m[1] ?? m[2]);
-    for (const m of stripped.matchAll(/[[{]([^\]}=]*)[\]}]\s*=(?!=)/g)) for (const n of m[1].matchAll(/[A-Za-z_$][\w$]*/g)) names.add(n[0]);
-    return [...names];
-}
-
-function preludeNames(prelude?: string): string[] {
-    if (!prelude) return [];
-    return [...prelude.matchAll(/(?:^|\n)\s*(?:const|let|var|function|async function|class)\s+([A-Za-z_$][\w$]*)/g)].map(m => m[1]);
+/** The timeout check's error: named so it doesn't hide a value the steps after it use. */
+function timeoutErrorName(block: Extract<Block, { kind: 'event' }>): string {
+    const { reads, assigns } = freeNames(block.onTimeout ?? []);
+    const used = (name: string) => reads.has(name) || assigns.has(name);
+    if (!used('error')) return 'error';
+    let name = 'timeoutError';
+    for (let i = 2; used(name); i++) name = `timeoutError${i}`;
+    return name;
 }

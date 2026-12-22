@@ -1,7 +1,7 @@
 // Form controls for block settings. Every value can be typed, picked from earlier steps with the
 // data picker, or (for people who want it) written as a formula.
 import type { ParamKind } from '../catalog';
-import { isPath, valueCode } from '../codegen';
+import { conditionCode, isPath, valueCode } from '../codegen';
 import { UNIT_LABELS, parseDuration, type Condition, type DurationUnit, type Field, type Rule, type Shape, type TextPart, type Value } from '../model';
 import { describeShape, lookupPath, pathsOf, type Variable } from '../scope';
 import { OPERATORS } from './blocks';
@@ -56,7 +56,7 @@ export function openPicker(anchor: HTMLElement, env: FieldEnv, onPick: (path: st
         if (e.key === 'Enter') { e.preventDefault(); rows[active]?.click(); }
     });
     const content = h('div', { class: 'picker' }, h('div', { class: 'picker-title' }, options.title ?? 'Use data from earlier'), search, list);
-    const close = popover(anchor, content, { className: 'picker-popover' });
+    const close = popover(anchor, content, { className: 'picker-popover', label: options.title ?? 'Use data from earlier' });
     render();
     setTimeout(() => search.focus());
     return close;
@@ -193,7 +193,7 @@ export function valueInput(o: ValueOptions): HTMLElement {
         if (value?.t === 'expr') return formulaInput(value.code, o.env, o.label, code => set({ t: 'expr', code }));
         // A number, yes/no or group where any value goes: keep its type by editing it as a formula.
         if (o.kind === 'any' && value && (value.t === 'number' || value.t === 'bool' || value.t === 'null' || value.t === 'list' || value.t === 'object'))
-            return formulaInput(valueToCode(value), o.env, o.label, code => set({ t: 'expr', code }));
+            return formulaInput(valueToCode(value), o.env, o.label, code => set(literalOf(code)));
         if (value?.t === 'ref' && !textKinds) {
             return h('div', { class: 'ref-value' }, h('span', { class: 'chip ref' }, value.path || 'pick a value'),
                 h('button', { class: 'link', type: 'button', onclick: () => set(defaultFor(o.kind), true) }, 'Clear'),
@@ -234,13 +234,13 @@ export function valueInput(o: ValueOptions): HTMLElement {
         }
     };
     const modeMenu = (value: Value | undefined) => {
-        const btn = h('button', { class: 'mode-button', type: 'button', title: 'Type it, use data, or write a formula', 'aria-label': `How to fill in ${o.label}` }, '▾');
+        const btn = h('button', { class: 'mode-button', type: 'button', title: 'Type it, use data, or write a formula', 'aria-label': `How to fill in ${o.label}` }, icon('chevron-down', 12));
         btn.addEventListener('click', () => {
             const choose = (fn: () => void) => () => { close(); fn(); };
-            const menu = h('div', { class: 'menu' },
-                h('button', { class: 'menu-item', onclick: choose(() => set(defaultFor(o.kind), true)) }, h('span', null, icon('pencil')), 'Type a value'),
-                h('button', { class: 'menu-item', onclick: choose(() => openPicker(btn, o.env, path => set({ t: 'ref', path }, true))) }, h('span', null, icon('zap')), 'Use data from an earlier step'),
-                h('button', { class: 'menu-item', onclick: choose(() => set({ t: 'expr', code: value ? valueToCode(value) : '' }, true)) }, h('span', null, icon('braces')), 'Write a formula'));
+            const menu = h('div', { class: 'menu', role: 'menu', 'aria-label': `How to fill in ${o.label}` },
+                h('button', { class: 'menu-item', role: 'menuitem', tabindex: -1, onclick: choose(() => set(defaultFor(o.kind), true)) }, h('span', null, icon('pencil')), 'Type a value'),
+                h('button', { class: 'menu-item', role: 'menuitem', tabindex: -1, onclick: choose(() => openPicker(btn, o.env, path => set({ t: 'ref', path }, true))) }, h('span', null, icon('zap')), 'Use data from an earlier step'),
+                h('button', { class: 'menu-item', role: 'menuitem', tabindex: -1, onclick: choose(() => set({ t: 'expr', code: value ? valueToCode(value) : '' }, true)) }, h('span', null, icon('braces')), 'Write a formula'));
             const close = popover(btn, menu);
         });
         return btn;
@@ -263,6 +263,15 @@ export function valueToCode(value: Value): string {
     return valueCode(value);
 }
 
+/** What was typed as a formula: a number, yes/no or nothing when it's just that. */
+function literalOf(code: string): Value {
+    const text = code.trim();
+    if (/^-?\d+(\.\d+)?$/.test(text)) return { t: 'number', v: Number(text) };
+    if (text === 'true' || text === 'false') return { t: 'bool', v: text === 'true' };
+    if (text === 'null') return { t: 'null' };
+    return { t: 'expr', code };
+}
+
 export function formulaInput(code: string, env: FieldEnv, label: string, onChange: (code: string) => void): HTMLElement {
     const area = h('textarea', { class: 'formula', rows: Math.min(6, Math.max(1, code.split('\n').length)), spellcheck: false, 'aria-label': `${label} (formula)`, placeholder: 'e.g. order.total * 0.1' });
     area.value = code;
@@ -280,12 +289,16 @@ export function formulaInput(code: string, env: FieldEnv, label: string, onChang
 
 function listInput(items: Value[], env: FieldEnv, label: string, onChange: (items: Value[]) => void): HTMLElement {
     const box = h('div', { class: 'list-input' });
+    // Text and data are typed as text; a number, yes/no or group keeps its type.
+    const itemInput = (item: Value, name: string, set: (v: Value) => void) => item.t === 'text' || item.t === 'ref'
+        ? textInput({ parts: item.t === 'text' ? item.parts : [{ expr: item.path }], env, label: name, onChange: parts => set(parts.length === 1 && typeof parts[0] !== 'string' && isPath(parts[0].expr) ? { t: 'ref', path: parts[0].expr } : { t: 'text', parts }) })
+        : formulaInput(valueToCode(item), env, name, code => set(literalOf(code)));
     const render = () => {
         box.replaceChildren(
             ...items.map((item, i) => h('div', { class: 'list-row' },
-                textInput({ parts: item.t === 'text' ? item.parts : [valueToCode(item)], env, label: `${label} ${i + 1}`, onChange: parts => { items[i] = parts.length === 1 && typeof parts[0] !== 'string' && isPath(parts[0].expr) ? { t: 'ref', path: parts[0].expr } : { t: 'text', parts }; onChange(items); } }),
-                h('button', { class: 'icon-button', type: 'button', title: 'Remove', 'aria-label': `Remove ${label} ${i + 1}`, onclick: () => { items.splice(i, 1); onChange(items); render(); } }, '✕'))),
-            h('button', { class: 'link add-row', type: 'button', onclick: () => { items.push({ t: 'text', parts: [] }); onChange(items); render(); (box.querySelectorAll('.rich-input')[items.length - 1] as HTMLElement)?.focus(); } }, '+ Add'));
+                itemInput(item, `${label} ${i + 1}`, v => { items[i] = v; onChange(items); }),
+                h('button', { class: 'icon-button', type: 'button', title: 'Remove', 'aria-label': `Remove ${label} ${i + 1}`, onclick: () => { items.splice(i, 1); onChange(items); render(); } }, icon('x', 14)))),
+            h('button', { class: 'link add-row', type: 'button', onclick: () => { items.push(items[items.length - 1]?.t === 'number' ? { t: 'number', v: 0 } : { t: 'text', parts: [] }); onChange(items); render(); (box.querySelectorAll('.list-row')[items.length - 1]?.querySelector('.rich-input, textarea') as HTMLElement | null)?.focus(); } }, '+ Add'));
     };
     render();
     return box;
@@ -322,52 +335,106 @@ export function conditionInput(condition: Condition, env: FieldEnv, onChange: (c
         c.rules.forEach((rule, i) => box.append(ruleRow(rule, env, () => onChange(c), () => { c.rules.splice(i, 1); onChange(c); render(); }, c.rules.length > 1)));
         box.append(h('div', { class: 'row-actions' },
             h('button', { class: 'link', type: 'button', onclick: () => { c.rules.push({ left: { t: 'ref', path: '' }, op: 'eq', right: { t: 'text', parts: [] } }); onChange(c); render(); } }, '+ Add a rule'),
-            h('button', { class: 'link', type: 'button', onclick: () => { condition = { t: 'expr', code: conditionText(c) }; onChange(condition); render(); } }, 'Write a formula instead')));
+            h('button', { class: 'link', type: 'button', onclick: () => { condition = { t: 'expr', code: conditionCode(c) }; onChange(condition); render(); } }, 'Write a formula instead')));
     };
     render();
     return box;
 }
 
-function conditionText(c: Extract<Condition, { t: 'rules' }>): string {
-    const ops: Record<string, string> = { eq: '===', neq: '!==', gt: '>', gte: '>=', lt: '<', lte: '<=' };
-    return c.rules.map(r => {
-        const l = r.left ? valueToCode(r.left) : '';
-        const rr = r.right ? valueToCode(r.right) : '';
-        if (ops[r.op]) return `${l} ${ops[r.op]} ${rr}`;
-        if (r.op === 'truthy') return l;
-        if (r.op === 'falsy') return `!${l}`;
-        if (r.op === 'notContains') return `!${l}.includes(${rr})`;
-        return `${l}.${r.op === 'contains' ? 'includes' : r.op}(${rr})`;
-    }).join(c.join === 'and' ? ' && ' : ' || ');
-}
-
 function ruleRow(rule: Rule, env: FieldEnv, changed: () => void, remove: () => void, removable: boolean): HTMLElement {
     const row = h('div', { class: 'rule' });
+    const leftKind = () => (rule.left.t === 'ref' ? lookupPath(env.scope, rule.left.path) : undefined)?.type ?? 'any';
+    /** Makes a typed-in right side the same type as the left, so the comparison can be true. */
+    const fitRight = () => {
+        if (OPERATORS.find(o => o.op === rule.op)?.needsRight) rule.right = fitTo(rule.right, leftKind());
+    };
     const render = () => {
-        const leftShape = rule.left.t === 'ref' ? lookupPath(env.scope, rule.left.path) : undefined;
-        const kind = leftShape?.type ?? 'any';
+        const kind = leftKind();
         const ops = OPERATORS.filter(o => !o.for || o.for.includes(kind));
         if (!ops.some(o => o.op === rule.op)) ops.push(OPERATORS.find(o => o.op === rule.op)!);
         const left = rule.left.t === 'ref'
-            ? h('button', { class: `pick-value ${rule.left.path ? '' : 'empty'}`, type: 'button', 'aria-label': 'What to check', onclick: (e: Event) => openPicker(e.currentTarget as HTMLElement, env, path => { rule.left = { t: 'ref', path }; changed(); render(); }, { title: 'What should it check?' }) },
+            ? h('button', { class: `pick-value ${rule.left.path ? '' : 'empty'}`, type: 'button', 'aria-label': 'What to check', onclick: (e: Event) => openPicker(e.currentTarget as HTMLElement, env, path => { rule.left = { t: 'ref', path }; fitRight(); changed(); render(); }, { title: 'What should it check?' }) },
                 rule.left.path ? h('span', { class: 'chip ref' }, rule.left.path) : 'Pick a value…')
             : valueInput({ value: rule.left, kind: 'any', label: 'What to check', env, onChange: v => { rule.left = v ?? { t: 'ref', path: '' }; changed(); } });
         const op = h('select', { class: 'rule-op', 'aria-label': 'Comparison' }, ...ops.map(o => h('option', { value: o.op, selected: o.op === rule.op }, o.label)));
         op.addEventListener('change', () => {
             rule.op = op.value as Rule['op'];
             const needs = OPERATORS.find(o => o.op === rule.op)!.needsRight;
-            if (!needs) delete rule.right; else rule.right ??= kind === 'number' ? { t: 'number', v: 0 } : kind === 'boolean' ? { t: 'bool', v: true } : { t: 'text', parts: [] };
+            if (!needs) delete rule.right; else { rule.right ??= { t: 'text', parts: [] }; fitRight(); }
             changed();
             render();
         });
         const needsRight = OPERATORS.find(o => o.op === rule.op)?.needsRight;
-        const rightKind: ParamKind = kind === 'number' ? 'number' : kind === 'boolean' ? 'boolean' : 'text';
-        if (needsRight && rule.right?.t === 'text' && rightKind === 'number' && rule.right.parts.length === 0) rule.right = undefined;
+        // Untyped data takes any value, so a number stays a number.
+        const rightKind: ParamKind = kind === 'number' ? 'number' : kind === 'boolean' ? 'boolean' : kind === 'string' ? 'text' : 'any';
         const right = needsRight ? valueInput({ value: rule.right, kind: rightKind, label: 'Compare with', env, onChange: v => { rule.right = v; changed(); } }) : null;
-        row.replaceChildren(h('div', { class: 'rule-main' }, left, op, removable ? h('button', { class: 'icon-button', type: 'button', title: 'Remove rule', 'aria-label': 'Remove rule', onclick: remove }, '✕') : null), right ?? '');
+        row.replaceChildren(h('div', { class: 'rule-main' }, left, op, removable ? h('button', { class: 'icon-button', type: 'button', title: 'Remove rule', 'aria-label': 'Remove rule', onclick: remove }, icon('x', 14)) : null), right ?? '');
     };
     render();
     return row;
+}
+
+/** A typed-in value as the type it's compared with. Data and formulas stay as they are. */
+function fitTo(value: Value | undefined, type: Shape['type']): Value | undefined {
+    if (value && (value.t === 'ref' || value.t === 'expr' || value.t === 'list' || value.t === 'object')) return value;
+    if (value?.t === 'text' && value.parts.some(p => typeof p !== 'string')) return value;
+    const text = value?.t === 'text' ? value.parts.join('').trim() : value && value.t !== 'null' ? valueToCode(value) : '';
+    if (type === 'number') return text !== '' && Number.isFinite(Number(text)) ? { t: 'number', v: Number(text) } : undefined;
+    if (type === 'boolean') return { t: 'bool', v: text !== 'false' && !/^no$/i.test(text) };
+    if (type === 'string' && value?.t !== 'text') return { t: 'text', parts: text ? [text] : [] };
+    return value;
+}
+
+/** The values of one path of "Choose a path", as text: separated by commas, with quotes around text that has one. */
+export function caseParts(values: Value[]): TextPart[] {
+    const parts: TextPart[] = [];
+    const push = (text: string) => { if (typeof parts[parts.length - 1] === 'string') parts[parts.length - 1] += text; else parts.push(text); };
+    values.forEach((v, i) => {
+        if (i) push(', ');
+        if (v.t === 'ref') parts.push({ expr: v.path }); else push(caseText(v));
+    });
+    return parts.filter(p => p !== '');
+}
+
+const caseText = (v: Value) => {
+    if (v.t !== 'text') return valueToCode(v);
+    if (v.parts.some(p => typeof p !== 'string')) return valueToCode(v);
+    const text = v.parts.join('');
+    return /[,"]|^\s|\s$/.test(text) ? JSON.stringify(text) : text;
+};
+
+/** Reads them back. A value that wasn't touched stays exactly what it was; a new one gets the type of what the path is chosen by. */
+export function readCases(parts: TextPart[], before: Value[], type: Shape['type']): Value[] {
+    const values: Value[] = [];
+    let text = '';
+    let quoted = false;
+    const flush = () => {
+        const token = text.trim();
+        text = '';
+        if (!token) return;
+        const same = before.find(v => v.t !== 'ref' && caseText(v) === token);
+        if (same) { values.push(same); return; }
+        let plain = token;
+        if (/^".*"$/s.test(token)) { try { plain = JSON.parse(token); } catch { plain = token.slice(1, -1); } }
+        else {
+            const numeric = /^-?\d+(\.\d+)?$/.test(token);
+            const numbers = type === 'number' || (type === 'any' && !before.some(v => v.t === 'text' && v.parts.length));
+            if (numeric && numbers) { values.push({ t: 'number', v: Number(token) }); return; }
+            if (type === 'boolean' && /^(true|yes|false|no)$/i.test(token)) { values.push({ t: 'bool', v: /^(true|yes)$/i.test(token) }); return; }
+        }
+        values.push({ t: 'text', parts: [plain] });
+    };
+    for (const part of parts) {
+        if (typeof part !== 'string') { flush(); values.push(isPath(part.expr) ? { t: 'ref', path: part.expr } : { t: 'expr', code: part.expr }); continue; }
+        for (let i = 0; i < part.length; i++) {
+            const c = part[i];
+            if (c === '\\' && quoted) { text += c + (part[++i] ?? ''); continue; }
+            if (c === '"' && (quoted || !text.trim())) quoted = !quoted;
+            if (c === ',' && !quoted) flush(); else text += c;
+        }
+    }
+    flush();
+    return values;
 }
 
 // ---- Shapes: inputs and event payloads ----
@@ -395,7 +462,7 @@ export function fieldsEditor(fields: Field[], onChange: () => void, depth = 0): 
             name.addEventListener('input', () => { f.name = name.value.trim(); onChange(); });
             const row = h('div', { class: 'field-row' }, name,
                 shapeSelect(f.shape, `Type of ${f.name}`, s => { f.shape = s; onChange(); render(); }),
-                h('button', { class: 'icon-button', type: 'button', title: 'Remove field', 'aria-label': `Remove ${f.name}`, onclick: () => { fields.splice(i, 1); onChange(); render(); } }, '✕'));
+                h('button', { class: 'icon-button', type: 'button', title: 'Remove field', 'aria-label': `Remove ${f.name}`, onclick: () => { fields.splice(i, 1); onChange(); render(); } }, icon('x', 14)));
             const nested = f.shape.type === 'object' ? fieldsEditor(f.shape.fields, onChange, depth + 1)
                 : f.shape.type === 'array' && f.shape.of.type === 'object' ? fieldsEditor(f.shape.of.fields, onChange, depth + 1) : null;
             const listOf = f.shape.type === 'array' ? h('label', { class: 'list-of' }, 'of ', shapeSelect(f.shape.of, `Items of ${f.name}`, s => { (f.shape as { of: Shape }).of = s; onChange(); render(); })) : null;
@@ -409,7 +476,7 @@ export function fieldsEditor(fields: Field[], onChange: () => void, depth = 0): 
 // ---- Test values ----
 
 /** A form for a JSON value of a known shape, with a JSON view for anything it can't show. */
-export function sampleEditor(shape: Shape, value: unknown, label: string, onChange: (v: unknown) => void): HTMLElement {
+export function sampleEditor(shape: Shape, value: unknown, label: string, onChange: (v: unknown) => void, onValid?: (valid: boolean) => void): HTMLElement {
     const box = h('div', { class: 'sample-editor' });
     let json = false;
     const render = () => {
@@ -420,11 +487,11 @@ export function sampleEditor(shape: Shape, value: unknown, label: string, onChan
             area.value = JSON.stringify(value ?? null, null, 2);
             const err = h('div', { class: 'field-error' });
             area.addEventListener('input', () => {
-                try { value = JSON.parse(area.value); err.textContent = ''; onChange(value); } catch (e) { err.textContent = `Not valid JSON yet: ${(e as Error).message}`; }
+                try { value = JSON.parse(area.value); err.textContent = ''; onChange(value); onValid?.(true); } catch (e) { err.textContent = `Not valid JSON yet: ${(e as Error).message}`; onValid?.(false); }
             });
             box.append(area, err);
         } else box.append(formFor(shape, value, label, v => { value = v; onChange(v); }));
-        if (simple) box.append(h('button', { class: 'link', type: 'button', onclick: () => { json = !json; render(); } }, json ? 'Edit as a form' : 'Edit as JSON'));
+        if (simple) box.append(h('button', { class: 'link', type: 'button', onclick: () => { json = !json; onValid?.(true); render(); } }, json ? 'Edit as a form' : 'Edit as JSON'));
     };
     render();
     return box;

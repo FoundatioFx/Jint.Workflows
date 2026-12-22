@@ -189,7 +189,6 @@ export function mapTrace(body: Block[], ranges: BlockRange[], mainStart: number,
     return { blocks, current, taken, callBlocks, started: started || blocks.size > 0 };
 }
 
-
 function hasLaterVisit(body: Block[], id: string, blocks: Map<string, BlockRun>): boolean {
     let seen = false;
     let later = false;

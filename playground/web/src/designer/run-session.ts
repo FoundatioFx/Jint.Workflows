@@ -60,6 +60,12 @@ export class RunSession {
     get body(): Block[] { return this.compiled.doc.body; }
     get current(): Activation | undefined { return this.activations[this.activations.length - 1]; }
     get suspensions(): Suspension[] { return this.phase === 'suspended' && (this.last?.status === 'Suspended' || this.last?.status === 'Replayed') ? this.last.suspensions : []; }
+    /** Nothing to wait for: the host only has to resume it (the next run after continueAsNew, or a saved one that hadn't started). */
+    get ready() { return this.phase === 'suspended' && !this.suspensions.length; }
+    /** The timer or retry that's due first. */
+    get nextTimer(): Suspension | undefined {
+        return this.suspensions.filter(s => s.kind !== 'event').sort((a, b) => (a.resumeAtMs ?? Infinity) - (b.resumeAtMs ?? Infinity))[0];
+    }
     get continued() { return this.last?.status === 'ContinuedAsNew'; }
 
     private map(trace: Trace, phase: Phase): RunView {
@@ -76,17 +82,18 @@ export class RunSession {
      */
     open(stateJson: string) {
         this.state = stateJson;
+        try { const args = JSON.parse((JSON.parse(stateJson) as { argumentsJson: string }).argumentsJson); if (Array.isArray(args)) this.args.splice(0, this.args.length, ...args); } catch { /* the host says what's wrong with it */ }
         return this.step('Opened a saved run', undefined, { action: 'replay', script: this.compiled.script, stateJson, nowMs: this.clock });
     }
 
     /** Fires the timer or retry the run is waiting on, moving the clock to when it's due. */
     skipAhead(s?: Suspension) {
-        const target = s ?? this.suspensions.find(x => x.kind !== 'event') ?? this.suspensions[0];
-        if (!target && !this.continued) return;
+        const target = s ?? this.nextTimer ?? this.suspensions[0];
+        if (!target && !this.ready) return;
         if (target?.resumeAtMs !== undefined) this.clock = Math.max(this.clock, target.resumeAtMs);
-        const label = this.continued ? 'Next run started' : target?.kind === 'retry' ? `Retried ${target.name}` : 'Timer fired';
+        const label = this.continued ? 'Next run started' : !target ? 'Carried on' : target.kind === 'retry' ? `Retried ${target.name}` : target.kind === 'suspend' ? `Resumed ${target.name}` : 'Timer fired';
         if (this.continued) this.runNumber++;
-        return this.resume(label, undefined, { action: 'resume' });
+        return this.resume(label, undefined, { action: 'resume', suspensionId: target?.id });
     }
 
     raise(name: string, payloadJson: string) {
@@ -96,7 +103,7 @@ export class RunSession {
 
     timeOut(s: Suspension) {
         if (s.resumeAtMs !== undefined) this.clock = Math.max(this.clock, s.resumeAtMs);
-        return this.resume(`Nobody sent “${s.eventNames?.[0]}” in time`, undefined, { action: 'timeout' });
+        return this.resume(`Nobody sent “${s.eventNames?.[0]}” in time`, undefined, { action: 'timeout', suspensionId: s.id });
     }
 
     stop() { this.stopped = true; }
@@ -129,7 +136,7 @@ export class RunSession {
         if (response.stateJson) this.state = response.stateJson;
         this.clock = Math.max(this.clock, response.nowMs || this.clock);
         this.phase = response.status === 'Completed' ? 'completed'
-            : response.status === 'Suspended' || response.status === 'ContinuedAsNew' || (response.status === 'Replayed' && response.suspensions.length) ? 'suspended'
+            : response.status === 'Suspended' || response.status === 'ContinuedAsNew' || response.status === 'Replayed' ? 'suspended'
             : 'faulted';
         this.view = this.map(activation.trace, this.phase);
         this.busy = false;
@@ -143,11 +150,13 @@ export class RunSession {
 
     /** The suspension a waiting block is responsible for. */
     suspensionFor(block: Block): Suspension | undefined {
-        const list = this.suspensions;
-        if (!list.length) return undefined;
-        if (block.kind === 'event') return list.find(s => s.kind === 'event' && s.eventNames?.includes(block.event));
-        if (block.kind === 'wait') return list.find(s => s.kind === 'sleep');
-        if (block.kind === 'call') return list.find(s => s.kind === 'retry' && s.name === block.fn);
-        return undefined;
+        const name = block.kind === 'event' ? 'waitForEvent' : block.kind === 'wait' ? 'sleep' : block.kind === 'call' ? block.fn : undefined;
+        const list = this.suspensions.filter(s => block.kind === 'event' ? s.kind === 'event' : block.kind === 'wait' ? s.kind === 'sleep' : s.kind === 'retry' && s.name === name).sort((a, b) => a.id - b.id);
+        if (!name || !list.length) return undefined;
+        // Both the waiting calls and what the run waits for are in the order the script made them.
+        const waiting = (this.current?.trace.calls ?? []).filter(c => c.name === name && c.status !== 'ok' && c.status !== 'error').sort((a, b) => a.seq - b.seq);
+        const mine = this.callsOf(block.id).filter(c => waiting.some(w => w.seq === c.seq)).pop();
+        if (mine && waiting.length === list.length) return list[waiting.findIndex(w => w.seq === mine.seq)];
+        return block.kind === 'event' ? list.find(s => s.eventNames?.includes(block.event)) : list[0];
     }
 }
