@@ -12,6 +12,7 @@ const here = dirname(fileURLToPath(import.meta.url));
 const runtimeDir = resolve(process.argv[2] ?? join(here, 'web/public'));
 const { dotnet } = await import(pathToFileURL(join(runtimeDir, '_framework/dotnet.js')).href);
 const runtime = await dotnet.create();
+runtime.setModuleImports("playground", { trace: json => globalThis.__onTrace?.(JSON.parse(json)) });
 const exports = (await runtime.getAssemblyExports(runtime.getConfig().mainAssemblyName)).Jint.Workflows.Playground.PlaygroundExports;
 console.log('versions', exports.Versions());
 

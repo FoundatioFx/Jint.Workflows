@@ -6,7 +6,7 @@ description: A week-long onboarding email sequence with timers between emails an
 
 A week of onboarding emails with timers in between, and a branch on whether the user has logged in yet.
 
-[Open in the playground](/playground/#example=drip){target="_self"}
+[Open in the playground](/playground/#example=drip){target="_self"} · [Open in the designer](/playground/designer/#example=drip){target="_self"}
 
 ## The script
 

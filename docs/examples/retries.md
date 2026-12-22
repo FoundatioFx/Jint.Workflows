@@ -6,7 +6,7 @@ description: A payment step that fails while the gateway is down, is retried min
 
 A payment step fails while the gateway is down, is retried minutes later (even if the process restarts in between), and the customer is charged once.
 
-[Open in the playground](/playground/#example=retries){target="_self"}
+[Open in the playground](/playground/#example=retries){target="_self"} · [Open in the designer](/playground/designer/#example=retries){target="_self"}
 
 ## The script
 
