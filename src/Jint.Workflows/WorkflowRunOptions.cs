@@ -9,6 +9,7 @@ public sealed class WorkflowRunOptions
     /// CLR objects passed to the entry function as-is, without JSON serialization.
     /// Use this for arguments with methods the script calls (e.g. a script context).
     /// Live arguments aren't persisted: pass the same ones again on every resume.
+    /// A run started by <c>continueAsNew</c> with arguments gets those instead.
     /// Can't be combined with JSON arguments.
     /// </summary>
     public object?[]? LiveArgs { get; init; }

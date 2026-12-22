@@ -36,7 +36,7 @@ Anything that reorders, removes, or renames operations in the journaled prefix:
 
 On replay, each call validates that the journal entry at its slot matches:
 
-- **Type match** — step (including `step_error` and `retry`) vs. suspend
+- **Type match** — step (including `step_error` and `retry`) vs. suspend (including `suspend_error`, a wait that threw, e.g. for a malformed duration)
 - **Name match** — the step or suspend function name
 
 The engine also fails when the script schedules a new call before the journal has finished replaying, or doesn't schedule a call the journal recorded.
