@@ -20,8 +20,9 @@ public sealed class WorkflowResult
     public WorkflowState? State { get; private init; }
 
     /// <summary>
-    /// The first pending suspension (lowest <see cref="SuspensionInfo.Id"/>). This is the one
-    /// <c>Resume</c> resolves unless <see cref="WorkflowRunOptions.SuspensionId"/> says otherwise.
+    /// The first pending suspension (lowest <see cref="SuspensionInfo.Id"/>). When several are
+    /// pending, <c>Resume</c> may pick another one: without a value, the timer due soonest.
+    /// Set <see cref="WorkflowRunOptions.SuspensionId"/> to choose.
     /// Non-null when <see cref="Status"/> is <see cref="WorkflowStatus.Suspended"/>.
     /// </summary>
     public SuspensionInfo? Suspension { get; private init; }

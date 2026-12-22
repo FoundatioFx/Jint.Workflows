@@ -1,6 +1,5 @@
 using System.Globalization;
 using System.Net;
-using System.Net.Http;
 using Foundatio.Resilience;
 
 namespace Jint.Workflows.Fetch;

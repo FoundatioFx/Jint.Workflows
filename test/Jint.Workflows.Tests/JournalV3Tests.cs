@@ -1,5 +1,4 @@
 using System.Diagnostics;
-using Jint.Workflows;
 using Microsoft.Extensions.Time.Testing;
 
 namespace Jint.Workflows.Tests;

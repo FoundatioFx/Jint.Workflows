@@ -11,7 +11,9 @@ internal static class ExternalEventsPolyfill
             var apply = Reflect.apply;
             globalThis.waitForEvent = async function(nameOrNames, opts) {
                 var names = isArray(nameOrNames) ? nameOrNames : [nameOrNames];
-                var timeout = (opts && opts.timeout) || null;
+                var timeout = opts ? opts.timeout : null;
+                // 0 is a deadline that has already passed, not "no timeout".
+                if (timeout !== 0) timeout = timeout || null;
                 var result = await __wf_wait_event(names, timeout);
 
                 if (result && apply(hasOwn, result, ['__timeout']) && result.__timeout) {

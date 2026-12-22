@@ -266,6 +266,9 @@ public sealed class WorkflowState
             .Distinct(StringComparer.Ordinal)
             .ToList();
 
+    // Step results nest inside the state, so allow more than the 64 levels a result can have.
+    internal const int MaxJsonDepth = 256;
+
     public string Serialize()
     {
         return JsonSerializer.Serialize(this, WorkflowJsonContext.Default.WorkflowState);
@@ -273,7 +276,14 @@ public sealed class WorkflowState
 
     public static WorkflowState Deserialize(string json)
     {
-        using var doc = JsonDocument.Parse(json);
+        using var doc = JsonDocument.Parse(json, new JsonDocumentOptions { MaxDepth = MaxJsonDepth });
+        if (doc.RootElement.ValueKind != JsonValueKind.Object)
+            throw new JsonException("This isn't a saved workflow state: expected a JSON object.");
+        foreach (var required in (ReadOnlySpan<string>)["entryPoint", "argumentsJson", "journal", "runId"])
+        {
+            if (!doc.RootElement.TryGetProperty(required, out var value) || value.ValueKind == JsonValueKind.Null)
+                throw new JsonException($"This isn't a saved workflow state: '{required}' is missing.");
+        }
         if (doc.RootElement.TryGetProperty("version", out var versionEl))
         {
             var version = versionEl.GetInt32();
@@ -292,5 +302,6 @@ public sealed class WorkflowState
 [JsonSerializable(typeof(WorkflowState))]
 [JsonSourceGenerationOptions(
     PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase,
+    MaxDepth = Jint.Workflows.WorkflowState.MaxJsonDepth,
     DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull)]
 internal partial class WorkflowJsonContext : JsonSerializerContext;

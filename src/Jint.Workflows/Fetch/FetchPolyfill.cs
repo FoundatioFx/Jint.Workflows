@@ -48,9 +48,20 @@ internal static class FetchPolyfill
                             throw new TypeError('fetch: the body must be a string. Use JSON.stringify(...) for objects.');
                         opts.body = String(init.body);
                     }
-                    if (Array.isArray(init.headers)) {
-                        var h = {};
-                        init.headers.forEach(function(pair) { h[String(pair[0])] = String(pair[1]); });
+                    if (init.headers) {
+                        var pairs = Array.isArray(init.headers)
+                            ? init.headers
+                            : Object.keys(init.headers)
+                                .filter(function(name) { return init.headers[name] != null; })
+                                .map(function(name) { return [name, init.headers[name]]; });
+                        // Text as the script would write it (true, 1.5), and repeated names joined, as browsers do.
+                        var h = {}, seen = new Map();
+                        pairs.forEach(function(pair) {
+                            var name = String(pair[0]), value = String(pair[1]), first = seen.get(name.toLowerCase());
+                            if (first !== undefined) { h[first] += ', ' + value; return; }
+                            seen.set(name.toLowerCase(), name);
+                            h[name] = value;
+                        });
                         opts.headers = h;
                     }
                 }

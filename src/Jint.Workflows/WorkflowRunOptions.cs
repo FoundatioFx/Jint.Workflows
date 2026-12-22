@@ -15,7 +15,8 @@ public sealed class WorkflowRunOptions
 
     /// <summary>
     /// Resume only: the <see cref="SuspensionInfo.Id"/> of the pending suspension to resolve.
-    /// Defaults to the first pending suspension (<see cref="WorkflowResult.Suspension"/>).
+    /// By default, resuming without a value resolves the timer due soonest, and resuming with a
+    /// value resolves the first suspension waiting for input.
     /// </summary>
     public int? SuspensionId { get; init; }
 

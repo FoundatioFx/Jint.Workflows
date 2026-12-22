@@ -1,5 +1,4 @@
 using Foundatio.Resilience;
-using Jint.Workflows;
 using Microsoft.Extensions.Time.Testing;
 
 namespace Jint.Workflows.Tests;
@@ -1666,19 +1665,21 @@ public class WorkflowTests
     [Fact]
     public void ContinueAsNew_CarriesMetadata()
     {
+        var tenants = new List<string>();
         var workflow = new WorkflowEngine();
+        workflow.RegisterStepFunction("work", _ => { tenants.Add(StepContext.Current!.Metadata["tenant"]); return null; });
+        var script = "async function main(run = 1) { await work(); if (run < 2) continueAsNew(run + 1); return run; }";
 
-        var script = @"
-            async function main() { continueAsNew(); }";
+        var r1 = workflow.RunWorkflow(script, "main", new WorkflowRunOptions { Metadata = new Dictionary<string, string> { ["tenant"] = "acme" } });
+        Assert.Equal(WorkflowStatus.ContinuedAsNew, r1.Status);
+        Assert.Equal("acme", r1.State!.Metadata["tenant"]);
 
-        var r1 = workflow.RunWorkflow(script, "main");
-        r1.State!.Metadata["tenant"] = "acme";
-
-        // Simulate orchestrator storing/reloading state and passing through
-        var json = r1.State.Serialize();
-        var restored = WorkflowState.Deserialize(json);
-        Assert.Equal("acme", restored.Metadata["tenant"]);
+        var restored = WorkflowState.Deserialize(r1.State.Serialize());
         Assert.NotNull(restored.ParentRunId);
+        var r2 = workflow.ResumeWorkflow(script, restored);
+
+        Assert.Equal(WorkflowStatus.Completed, r2.Status);
+        Assert.Equal(["acme", "acme"], tenants);
     }
 
     // ============================================================

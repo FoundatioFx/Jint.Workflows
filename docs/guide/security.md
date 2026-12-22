@@ -16,6 +16,8 @@ var workflow = new WorkflowEngine(configure: options => options
 
 These limits apply to each activation: the code that runs from the start, or in response to one result, until the script is idle again. So a long-running workflow doesn't run out of statements as its replay grows, and time spent waiting on async steps doesn't count. Going over any of them faults the run (`WorkflowStatus.Faulted`, with Jint's exception in `result.Exception`); it doesn't throw out of `Run`/`Resume`, and the previous state is left as it was. Regular expressions have their own timeout, `options.RegexTimeoutInterval(...)` (10 seconds by default); set it lower too.
 
+The engine also turns on Jint's `Constraints.StackOverflowGuard`, which makes recursion too deep for the stack an error instead of ending the process. Don't turn it off.
+
 Step and suspend arguments can't be nested more than 64 levels or contain cycles (the script gets a `TypeError`), but their size isn't limited: check sizes in steps that accept large input.
 
 Don't enable CLR access (`options.AllowClr(...)`): it lets scripts reach any .NET type.
@@ -40,11 +42,13 @@ var http = new HttpClient(FetchHandlers.CreatePublicNetworkOnly())
 workflow.EnableFetch(b => b
     .UseHttpClient(http)                     // no default Authorization header
     .AllowHosts("api.partner.example")       // or AllowAnyHost() with the handler below
-    .UseMaxResponseSize(256 * 1024));
+    .UseMaxResponseSize(256 * 1024)
+    .UseDefaultTimeout(TimeSpan.FromSeconds(10)));
 ```
 
 - **`AllowHosts(...)`** is required (or an explicit `AllowAnyHost()`). It's checked before sending and on every redirect hop. Entries without a port only match the default port.
 - **`FetchHandlers.CreatePublicNetworkOnly()`** refuses connections to loopback, private, link-local (including cloud metadata endpoints such as `169.254.169.254`), and other non-public addresses. It checks the resolved address at connect time, so a public DNS name that points at an internal address is refused too. It doesn't follow redirects itself, so `fetch` follows them and checks every hop. If you use your own handler, set `AllowAutoRedirect = false` for the same reason.
+- **`UseDefaultTimeout(...)`** cancels a request that takes too long, so a slow server can't hold a run open.
 - **Don't put credentials on the shared client.** Default headers go to every allowed host. If scripts need to call an authenticated API, expose a step that makes that call instead of giving scripts the token.
 - Scripts can't set connection-level headers such as `Host` or `Transfer-Encoding` (the full list is in [fetch](./fetch#limits-and-filters)). Use `UseRequestFilter(...)` for further rules, such as allowed methods or paths.
 - If you don't use `CreatePublicNetworkOnly()`, build the client on `FetchHandlers.Create()`, not a plain `HttpClient`: a plain client's cookie jar is shared by every workflow.
@@ -72,11 +76,11 @@ workflow.UseLimits(new WorkflowLimits
 {
     MaxJournalEntries = 1_000,          // default 10,000; going over faults the run
     MaxResultBytes = 256 * 1024,        // default 4 MiB; an oversized step result fails the step
-    MaxStateBytes = 1024 * 1024,        // default 16 MiB; an oversized state faults the run
+    MaxStateBytes = 1024 * 1024,        // default 16 MiB; going over it faults the run
 });
 ```
 
-The script can't catch a limit fault. The previous state is left as it was. A resume value or event payload over `MaxResultBytes` makes `Resume`/`RaiseEvent` throw `ArgumentException`, and a `continueAsNew` state over `MaxStateBytes` faults the run. Cap fetch bodies separately with `UseMaxResponseSize`, and use [`continueAsNew`](./continue-as-new) for loops.
+`MaxStateBytes` is checked after every step, so it also stops a run that collects results without ever suspending. The script can't catch a limit fault. The previous state is left as it was. A resume value or event payload over `MaxResultBytes` makes `Resume`/`RaiseEvent` throw `ArgumentException`, and a `continueAsNew` state over `MaxStateBytes` faults the run. Cap fetch bodies separately with `UseMaxResponseSize`, and use [`continueAsNew`](./continue-as-new) for loops.
 
 ## Events
 

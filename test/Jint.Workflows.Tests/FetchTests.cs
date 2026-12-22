@@ -1,8 +1,6 @@
 using System.Net;
-using System.Net.Http;
 using System.Text;
 using Foundatio.Resilience;
-using Jint.Workflows;
 using Jint.Workflows.Fetch;
 
 namespace Jint.Workflows.Tests;
@@ -706,4 +704,80 @@ public class FetchTests
         Assert.Equal("error:FETCH_BLOCKED:fetch:fetch: 'https://example.com/loop' redirects to itself.", result.Value!.AsString());
         Assert.Single(handler.Seen);
     }
+
+    private sealed class SlowStream : MemoryStream
+    {
+        public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            await Task.Delay(TimeSpan.FromSeconds(30), cancellationToken);
+            return 0;
+        }
+    }
+
+    [Fact]
+    public void Fetch_HttpClientTimeout_CoversTheBody()
+    {
+        var http = new HttpClient(new StubHandler((_, _) => Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StreamContent(new SlowStream()) })))
+        {
+            Timeout = TimeSpan.FromMilliseconds(200),
+        };
+        var workflow = new WorkflowEngine().EnableFetch(b => b.UseHttpClient(http).AllowHosts("example.com"));
+        var stopwatch = System.Diagnostics.Stopwatch.StartNew();
+        var result = workflow.RunWorkflow("async function main() { await fetch('https://example.com/'); }", "main");
+        Assert.Equal(WorkflowStatus.Faulted, result.Status);
+        Assert.Contains("HttpClient.Timeout", result.Exception!.Message);
+        Assert.True(stopwatch.Elapsed < TimeSpan.FromSeconds(10));
+    }
+
+    [Fact]
+    public void Fetch_PostRedirectGetToTheSameUrl_IsFollowed()
+    {
+        var handler = new StubHandler((request, _) =>
+        {
+            if (request.Method != HttpMethod.Post) return Task.FromResult(JsonResponse(HttpStatusCode.OK, "{}"));
+            var redirect = new HttpResponseMessage(HttpStatusCode.SeeOther);
+            redirect.Headers.Location = new Uri("/form", UriKind.Relative);
+            return Task.FromResult(redirect);
+        });
+        var workflow = new WorkflowEngine().EnableFetch(b => b.UseHttpClient(new HttpClient(handler)).AllowHosts("example.com"));
+        var result = workflow.RunWorkflow("async function main() { return (await fetch('https://example.com/form', { method: 'POST', body: '{}' })).status; }", "main");
+        Assert.Equal(200, result.Value!.AsNumber());
+    }
+
+    [Fact]
+    public void Fetch_HeadOfALargeFile_ReturnsItsHeaders()
+    {
+        var handler = new StubHandler((request, _) =>
+        {
+            var response = new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent([]), RequestMessage = request };
+            response.Content.Headers.ContentLength = 50_000_000;
+            return Task.FromResult(response);
+        });
+        var workflow = new WorkflowEngine().EnableFetch(b => b.UseHttpClient(new HttpClient(handler)).AllowHosts("example.com"));
+        var result = workflow.RunWorkflow("async function main() { return (await fetch('https://example.com/f', { method: 'HEAD' })).headers['content-length']; }", "main");
+        Assert.Equal("50000000", result.Value!.AsString());
+    }
+
+    [Fact]
+    public void Fetch_HeaderValues_AreSentAsTheScriptWouldWriteThem()
+    {
+        var handler = new StubHandler((_, _) => Task.FromResult(JsonResponse(HttpStatusCode.OK, "{}")));
+        var workflow = new WorkflowEngine().EnableFetch(b => b.UseHttpClient(new HttpClient(handler)).AllowHosts("example.com"));
+        workflow.RunWorkflow("""
+            async function main() {
+                await fetch('https://example.com/', { headers: { 'X-Flag': true, 'X-Rate': 1.5, 'X-None': null } });
+                await fetch('https://example.com/', { headers: [['X-C', '1'], ['x-c', '2']] });
+            }
+            """, "main");
+        Assert.Equal("true", handler.Requests[0].Headers.GetValues("X-Flag").Single());
+        Assert.Equal("1.5", handler.Requests[0].Headers.GetValues("X-Rate").Single());
+        Assert.False(handler.Requests[0].Headers.Contains("X-None"));
+        Assert.Equal("1, 2", string.Join(", ", handler.Requests[1].Headers.GetValues("X-C")));
+    }
+
+    [Theory]
+    [InlineData("168.63.129.16")]
+    [InlineData("3fff::1")]
+    public void PublicNetworkOnly_RefusesPlatformAndDocumentationAddresses(string address) =>
+        Assert.False(FetchHandlers.IsPublic(IPAddress.Parse(address)));
 }

@@ -19,6 +19,7 @@ namespace Jint.Workflows;
 internal sealed class WorkflowTracker
 {
     private readonly Engine _engine;
+    private readonly Options _engineOptions;
     private readonly List<JournalEntry> _journal;
     private readonly int[] _deliveryOrder;
     private int _nextDelivery;
@@ -42,10 +43,12 @@ internal sealed class WorkflowTracker
     private Engine? _serializer;
 
     internal const string WaitForEventSuspendName = "__wf_wait_event";
+    internal const string FetchStepName = "__wf_fetch_internal";
 
     // dryRun: replay check only; never run step implementations or suspend callbacks.
     public WorkflowTracker(
         Engine engine,
+        Options engineOptions,
         RunSettings settings,
         WorkflowState state,
         CancellationToken cancellationToken,
@@ -55,6 +58,7 @@ internal sealed class WorkflowTracker
     {
         var journal = state.Journal;
         _engine = engine;
+        _engineOptions = engineOptions;
         _journal = journal;
         _settings = settings;
         _timeProvider = settings.TimeProvider;
@@ -71,6 +75,7 @@ internal sealed class WorkflowTracker
         _live = journal.Count == 0 && !dryRun;
         NewJournal = new List<JournalEntry>(journal);
         NowMs = state.StartedAtMs;
+        _storedBytes = Utf8Bytes(state.ArgumentsJson) + journal.Sum(e => Utf8Bytes(e.ResultJson) + Utf8Bytes(e.Error));
 
         _deliveryOrder = journal
             .Select((entry, slot) => (entry, slot))
@@ -123,6 +128,31 @@ internal sealed class WorkflowTracker
         }
     }
 
+    /// <summary>
+    /// The arguments, results and errors held so far. The saved state adds names and times to them,
+    /// so a run this stops could never have been saved.
+    /// </summary>
+    private long _storedBytes;
+
+    private static long Utf8Bytes(string? text) => text is null ? 0 : System.Text.Encoding.UTF8.GetByteCount(text);
+
+    /// <summary>
+    /// Journals a step's outcome. False if that takes the run over its state limit: checked here as well
+    /// as on suspending, because a run that never suspends would otherwise hold results without limit.
+    /// </summary>
+    private bool Record(int slot, JournalEntry entry)
+    {
+        _storedBytes += Utf8Bytes(entry.ResultJson) + Utf8Bytes(entry.Error);
+        if (_settings.Limits.MaxStateBytes is { } max && _storedBytes > max)
+        {
+            LimitExceeded ??= new WorkflowLimitExceededException(
+                $"The workflow's results are {_storedBytes} bytes, over its state limit of {max}. Keep step results small, or use continueAsNew() to start a fresh journal.");
+            return false;
+        }
+        NewJournal[slot] = entry;
+        return true;
+    }
+
     /// <summary>Called once nothing recorded is left to deliver and the script is idle.</summary>
     public void GoLive() => _live = true;
 
@@ -153,8 +183,11 @@ internal sealed class WorkflowTracker
     {
         // After continueAsNew, nothing else may be scheduled, even if the script caught the signal.
         if (IsContinuedAsNew) throw new ContinueAsNewSignal();
+        // Before taking a slot: arguments that can't be converted throw an error the script
+        // can catch, and a slot without a journal entry would shift every later one.
+        var clrArgs = ArgumentConverter.Convert(_engine, _engineOptions, args);
+        var eventNames = ReadEventNames(name, clrArgs);
         var slot = _nextSlot++;
-        var clrArgs = ConvertArgsToClr(args);
 
         if (slot < _journal.Count)
         {
@@ -189,16 +222,6 @@ internal sealed class WorkflowTracker
                     [$"{DisplaySuspendName(name)}: {(ex is IndexOutOfRangeException ? "missing argument" : ex.Message)}"], _engine.Intrinsics.TypeError));
             }
         }
-        IReadOnlyList<string>? eventNames;
-        try
-        {
-            eventNames = ExtractEventNames(name, clrArgs);
-        }
-        catch (ArgumentException ex)
-        {
-            throw new JavaScriptException(_engine.Intrinsics.TypeError.Construct([$"waitForEvent: {ex.Message}"], _engine.Intrinsics.TypeError));
-        }
-
         NewJournal.Add(new JournalEntry(JournalEntry.SuspendType, name, null, resumeAt: resumeAt, eventNames: eventNames));
         _pending[slot] = new SuspensionInfo(name, clrArgs, resumeAt, eventNames: eventNames, id: slot);
         return Register(slot);
@@ -207,8 +230,8 @@ internal sealed class WorkflowTracker
     private JsValue HandleStep(string name, JsValue[] args)
     {
         if (IsContinuedAsNew) throw new ContinueAsNewSignal();
+        var clrArgs = ArgumentConverter.Convert(_engine, _engineOptions, args);
         var slot = _nextSlot++;
-        var clrArgs = ConvertArgsToClr(args);
 
         if (slot < _journal.Count)
         {
@@ -289,6 +312,18 @@ internal sealed class WorkflowTracker
         var promise = _engine.Advanced.RegisterPromise();
         _promises[slot] = promise;
         return promise.Promise;
+    }
+
+    private IReadOnlyList<string>? ReadEventNames(string name, object?[] clrArgs)
+    {
+        try
+        {
+            return ExtractEventNames(name, clrArgs);
+        }
+        catch (ArgumentException ex)
+        {
+            throw new JavaScriptException(_engine.Intrinsics.TypeError.Construct([$"waitForEvent: {ex.Message}"], _engine.Intrinsics.TypeError));
+        }
     }
 
     private static IReadOnlyList<string>? ExtractEventNames(string name, object?[] clrArgs)
@@ -510,7 +545,7 @@ internal sealed class WorkflowTracker
 
         void Fail(string message, string? code)
         {
-            NewJournal[slot] = new JournalEntry(JournalEntry.StepErrorType, name, null, _nextSeq++, NowMs, attempt: previousAttempts, error: message, code: code);
+            if (!Record(slot, new JournalEntry(JournalEntry.StepErrorType, name, null, _nextSeq++, NowMs, attempt: previousAttempts, error: message, code: code))) return;
             Settle(promise, CreateJsError(message, code, name), rejected: true);
         }
 
@@ -565,7 +600,7 @@ internal sealed class WorkflowTracker
             return;
         }
 
-        NewJournal[slot] = new JournalEntry(JournalEntry.StepType, name, resultJson, _nextSeq++, NowMs, attempt: previousAttempts);
+        if (!Record(slot, new JournalEntry(JournalEntry.StepType, name, resultJson, _nextSeq++, NowMs, attempt: previousAttempts))) return;
         // Resolve with the parsed JSON, not the CLR object, so the first run sees
         // exactly what replay will see.
         Settle(promise, resultJson is null ? JsValue.Undefined : WorkflowEngine.ParseJsonToJsValue(_engine, resultJson), rejected: false);
@@ -582,6 +617,21 @@ internal sealed class WorkflowTracker
             var entry = _journal[_nextSlot];
             throw Incompatible(_nextSlot, entry.Type, entry.Name, JournalCompatibilityException.None, "");
         }
+    }
+
+    /// <summary>
+    /// A script that finishes must have used everything the journal recorded: the state was saved
+    /// while the script was still waiting, so finishing earlier means the script changed.
+    /// </summary>
+    public void EnsureFullyReplayed()
+    {
+        for (var i = _nextDelivery; i < _deliveryOrder.Length; i++)
+        {
+            var slot = _deliveryOrder[i];
+            if (_legacyRetrySlots.Contains(slot)) continue;
+            throw Incompatible(slot, _journal[slot].Type, _journal[slot].Name, JournalCompatibilityException.None, "");
+        }
+        EnsurePendingSlotsScheduled();
     }
 
     /// <summary>
@@ -612,18 +662,16 @@ internal sealed class WorkflowTracker
         }
     }
 
-    /// <summary>
-    /// Build a JavaScript <c>Error</c> from the engine's intrinsics, so script code
-    /// that reassigns the global <c>Error</c> can't change what steps throw. It has
-    /// <c>name</c> "StepError", <c>step</c> (the step name), and <c>code</c> when set.
-    /// </summary>
-    internal const string FetchStepName = "__wf_fetch_internal";
-
     private static string DisplaySuspendName(string name) => name == WaitForEventSuspendName ? "waitForEvent" : name;
 
     /// <summary>The name scripts and hosts see for a step: <c>fetch</c> rather than its internal step.</summary>
     internal static string DisplayName(string step) => step == FetchStepName ? "fetch" : step;
 
+    /// <summary>
+    /// Build a JavaScript <c>Error</c> from the engine's intrinsics, so script code
+    /// that reassigns the global <c>Error</c> can't change what steps throw. It has
+    /// <c>name</c> "StepError", <c>step</c> (the step name), and <c>code</c> when set.
+    /// </summary>
     private JsValue CreateJsError(string message, string? code, string step)
     {
         var error = _engine.Intrinsics.Error.Construct([message], _engine.Intrinsics.Error);
@@ -634,51 +682,6 @@ internal sealed class WorkflowTracker
         Define(error, "step", DisplayName(step));
         if (code is not null) Define(error, "code", code);
         return error;
-    }
-
-    private const int MaxArgumentDepth = 64;
-
-    internal static object?[] ConvertArgsToClr(JsValue[] args)
-    {
-        var result = new object?[args.Length];
-        for (var i = 0; i < args.Length; i++)
-        {
-            EnsureShallow(args[i]);
-            result[i] = args[i].ToObject();
-        }
-        return result;
-    }
-
-    /// <summary>
-    /// Converting a deeply nested or cyclic value to CLR objects recurses on the host's
-    /// stack, and a stack overflow kills the process. Refuse those values first, with an
-    /// error the script can catch.
-    /// </summary>
-    private static void EnsureShallow(JsValue value)
-    {
-        if (value is not Jint.Native.Object.ObjectInstance root || value is Jint.Native.Function.Function) return;
-
-        var onPath = new HashSet<Jint.Native.Object.ObjectInstance>(ReferenceEqualityComparer.Instance);
-        var stack = new Stack<(Jint.Native.Object.ObjectInstance Obj, int Depth, bool Exit)>();
-        stack.Push((root, 1, false));
-        while (stack.Count > 0)
-        {
-            var (obj, depth, exit) = stack.Pop();
-            if (exit) { onPath.Remove(obj); continue; }
-            if (depth > MaxArgumentDepth)
-                throw new JavaScriptException(obj.Engine.Intrinsics.TypeError.Construct(
-                    [$"Arguments can't be nested more than {MaxArgumentDepth} levels deep."], obj.Engine.Intrinsics.TypeError));
-            if (!onPath.Add(obj))
-                throw new JavaScriptException(obj.Engine.Intrinsics.TypeError.Construct(
-                    ["Arguments can't contain cycles."], obj.Engine.Intrinsics.TypeError));
-            stack.Push((obj, depth, true));
-            if (obj is Jint.Native.JsTypedArray or Jint.Native.JsArrayBuffer) continue;
-            foreach (var (_, desc) in obj.GetOwnProperties())
-            {
-                if (desc.IsDataDescriptor() && desc.Value is Jint.Native.Object.ObjectInstance child && child is not Jint.Native.Function.Function)
-                    stack.Push((child, depth + 1, false));
-            }
-        }
     }
 
     private readonly record struct StepOutcome(object? Result, Exception? Exception, RetryableStepException? RetryException)

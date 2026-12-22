@@ -103,6 +103,7 @@ public sealed class WorkflowEngine
     public void RegisterStepFunction(string name, Func<object?[], object?> implementation)
     {
         _stepFunctions[name] = implementation;
+        _asyncStepFunctions.Remove(name);
         _stepPolicies.Remove(name);
     }
 
@@ -120,6 +121,7 @@ public sealed class WorkflowEngine
     {
         ArgumentNullException.ThrowIfNull(policy);
         _stepFunctions[name] = implementation;
+        _asyncStepFunctions.Remove(name);
         _stepPolicies[name] = new StepPolicyBinding(policy, null);
     }
 
@@ -132,6 +134,7 @@ public sealed class WorkflowEngine
     {
         ArgumentException.ThrowIfNullOrEmpty(policyName);
         _stepFunctions[name] = implementation;
+        _asyncStepFunctions.Remove(name);
         _stepPolicies[name] = new StepPolicyBinding(null, policyName);
     }
 
@@ -143,6 +146,7 @@ public sealed class WorkflowEngine
     public void RegisterStepFunction(string name, Func<object?[], CancellationToken, Task<object?>> implementation)
     {
         _asyncStepFunctions[name] = implementation;
+        _stepFunctions.Remove(name);
         _stepPolicies.Remove(name);
     }
 
@@ -154,6 +158,7 @@ public sealed class WorkflowEngine
     {
         ArgumentNullException.ThrowIfNull(policy);
         _asyncStepFunctions[name] = implementation;
+        _stepFunctions.Remove(name);
         _stepPolicies[name] = new StepPolicyBinding(policy, null);
     }
 
@@ -165,6 +170,7 @@ public sealed class WorkflowEngine
     {
         ArgumentException.ThrowIfNullOrEmpty(policyName);
         _asyncStepFunctions[name] = implementation;
+        _stepFunctions.Remove(name);
         _stepPolicies[name] = new StepPolicyBinding(null, policyName);
     }
 
@@ -460,7 +466,7 @@ public sealed class WorkflowEngine
                 : $"Can't raise event '{eventName}': the workflow is waiting for {string.Join(", ", waiting.Select(n => $"'{n}'"))}.");
         }
 
-        return ResumeSlotAsync(script, state, journal, slot.Value, HostJson.Event(eventName, payload), options ?? WorkflowRunOptions.Default);
+        return ResumeSlotAsync(script, state, journal, slot.Value, HostJson.Event(eventName, payload, _hostJson), options ?? WorkflowRunOptions.Default);
     }
 
     /// <summary>
@@ -610,10 +616,10 @@ public sealed class WorkflowEngine
         return null;
     }
 
-    private (string Script, string EntryPoint) RequireScript([System.Runtime.CompilerServices.CallerMemberName] string caller = "")
+    private (string Script, string EntryPoint) RequireScript()
     {
         if (_script is null || _entryPoint is null)
-            throw new InvalidOperationException($"Call SetScript() before {caller}(), or use the {caller}Workflow overloads that take a script.");
+            throw new InvalidOperationException("Call SetScript() first, or use an overload that takes the script.");
         return (_script, _entryPoint);
     }
 
@@ -715,7 +721,7 @@ public sealed class WorkflowEngine
         else
         {
             var nextSeq = journal.Max(e => e.Seq ?? -1) + 1;
-            var resumeJson = resumeValue is not null ? HostJson.Serialize(resumeValue, _hostJson) : null;
+            var resumeJson = resumeValue switch { null => null, RawJson raw => raw.Json, _ => HostJson.Serialize(resumeValue, _hostJson) };
             if (_limits.MaxResultBytes is { } max && resumeJson is not null && System.Text.Encoding.UTF8.GetByteCount(resumeJson) > max)
                 throw new ArgumentException($"The resume value is larger than the {max}-byte limit.", nameof(resumeValue));
             journal[slot] = new JournalEntry(
@@ -743,13 +749,18 @@ public sealed class WorkflowEngine
         if (state.UsesLiveArgs && options.LiveArgs is null)
             throw new ArgumentException("This workflow was started with WorkflowRunOptions.LiveArgs; pass them again to resume or replay it.", nameof(options));
 
-        var engine = CreateEngine(cancellationToken);
-        var tracker = new WorkflowTracker(engine, Settings(), state, cancellationToken, resumedSlot, dryRun, legacyJournal);
+        var engine = CreateEngine(out var engineOptions, cancellationToken);
+        var tracker = new WorkflowTracker(engine, engineOptions, Settings(), state, cancellationToken, resumedSlot, dryRun, legacyJournal);
+        // Before host code and libraries run, so one that keeps a reference to Date or Math.random keeps these.
+        var resetBuiltins = InstallDeterministicBuiltins(engine, tracker, state.RunId);
+        SetUpEngine(engine);
         _currentTracker.Value = tracker;
 
         try
         {
-            InstallDeterministicBuiltins(engine, tracker, state.RunId);
+            // Random numbers used while loading don't shift the script's sequence. If a library
+            // replaced Date or Math.random, install these again on top.
+            if (!resetBuiltins.Call(JsValue.Undefined, []).AsBoolean()) InstallDeterministicBuiltins(engine, tracker, state.RunId);
             // Created before any script code runs, from untouched built-ins.
             var runner = engine.Evaluate(@"
                 (function() {
@@ -763,7 +774,7 @@ public sealed class WorkflowEngine
                         }
                     };
                 })()").AsObject();
-            InstallContinueAsNew(engine, tracker);
+            InstallContinueAsNew(engine, engineOptions, tracker);
             InstallConsoleSuppression(engine, tracker);
 
             foreach (var name in _suspendFunctions.Keys)
@@ -780,7 +791,7 @@ public sealed class WorkflowEngine
 
             // A script that only parses as a module (it uses export or import) is loaded as one.
             JsValue entryFn;
-            if (ParseAsScript(script) is { } prepared)
+            if (ParseAsScript(script, engineOptions.Strict) is { } prepared)
             {
                 engine.Evaluate(prepared);
                 entryFn = ResolveGlobal(engine, state.EntryPoint);
@@ -864,6 +875,18 @@ public sealed class WorkflowEngine
             if (dryRun)
             {
                 return ReplayOutcome(state, tracker, completionStatus, completionValue);
+            }
+
+            if (completionStatus is not null || tracker.IsContinuedAsNew)
+            {
+                try
+                {
+                    tracker.EnsureFullyReplayed();
+                }
+                catch (JournalCompatibilityException jex)
+                {
+                    return WorkflowResult.Faulted(jex, tracker.RanSteps);
+                }
             }
 
             // continueAsNew is terminal for this run — return a fresh state.
@@ -953,11 +976,19 @@ public sealed class WorkflowEngine
         }
     }
 
-    private static Prepared<Acornima.Ast.Script>? ParseAsScript(string script)
+    private sealed record ParsedScript(string Source, bool Strict, Prepared<Acornima.Ast.Script> Script);
+
+    // The last script run, already parsed: resuming many runs of one workflow parses it once.
+    private volatile ParsedScript? _parsed;
+
+    private Prepared<Acornima.Ast.Script>? ParseAsScript(string script, bool strict)
     {
+        if (_parsed is { } parsed && parsed.Strict == strict && parsed.Source == script) return parsed.Script;
         try
         {
-            return Engine.PrepareScript(script);
+            var prepared = Engine.PrepareScript(script, strict: strict);
+            _parsed = new ParsedScript(script, strict, prepared);
+            return prepared;
         }
         catch (Exception) when (IsModuleSource(script))
         {
@@ -988,17 +1019,21 @@ public sealed class WorkflowEngine
         return engine.Evaluate($"typeof {name} === 'undefined' ? undefined : {name}");
     }
 
-    private static void InstallContinueAsNew(Engine engine, WorkflowTracker tracker)
+    private static void InstallContinueAsNew(Engine engine, Options engineOptions, WorkflowTracker tracker)
     {
         engine.SetValue("continueAsNew", new ClrFunction(engine, "continueAsNew", (_, args) =>
         {
-            tracker.SignalContinueAsNew(WorkflowTracker.ConvertArgsToClr(args));
+            tracker.SignalContinueAsNew(ArgumentConverter.Convert(engine, engineOptions, args));
             // Stop the script here, awaited or not, so nothing after the call runs.
             throw new ContinueAsNewSignal();
         }));
     }
 
-    private static void InstallDeterministicBuiltins(Engine engine, WorkflowTracker tracker, string runId)
+    /// <summary>
+    /// Returns a function that restarts the random sequence, and says whether these built-ins are
+    /// still the ones in place.
+    /// </summary>
+    private static Jint.Native.Object.ObjectInstance InstallDeterministicBuiltins(Engine engine, WorkflowTracker tracker, string runId)
     {
         // Workflow time, not wall-clock time: the start time, then the time of the
         // result the script is currently running in response to. Replay sees the same values.
@@ -1006,7 +1041,7 @@ public sealed class WorkflowEngine
         engine.SetValue("__wf_now", nowFn);
 
         var seed = StableSeed(runId);
-        engine.Evaluate($@"
+        return engine.Evaluate($@"
             (function() {{
                 var __OrigDate = Date;
                 var __wf_seed = {seed};
@@ -1029,14 +1064,19 @@ public sealed class WorkflowEngine
                 WorkflowDate.UTC = __OrigDate.UTC;
                 Date = WorkflowDate;
 
-                Math.random = function() {{
+                var workflowRandom = Math.random = function() {{
                     __wf_seed ^= __wf_seed << 13;
                     __wf_seed ^= __wf_seed >> 17;
                     __wf_seed ^= __wf_seed << 5;
                     return (__wf_seed >>> 0) / 4294967296;
                 }};
+
+                return function() {{
+                    __wf_seed = {seed};
+                    return Date === WorkflowDate && Math.random === workflowRandom;
+                }};
             }})();
-        ");
+        ").AsObject();
     }
 
     /// <summary>
@@ -1093,10 +1133,14 @@ public sealed class WorkflowEngine
         }
     }
 
-    private Engine CreateEngine(CancellationToken cancellationToken = default)
+    private Engine CreateEngine(out Options engineOptions, CancellationToken cancellationToken)
     {
+        Options? configured = null;
         var engine = new Engine(options =>
         {
+            configured = options;
+            // Off by default in Jint 4: without it, a script can overflow the stack and end the process.
+            options.Constraints.StackOverflowGuard = true;
             _configure?.Invoke(options);
 
             if (cancellationToken.CanBeCanceled)
@@ -1105,14 +1149,18 @@ public sealed class WorkflowEngine
             }
         });
 
+        engineOptions = configured!;
+        return engine;
+    }
+
+    private void SetUpEngine(Engine engine)
+    {
         _setup?.Invoke(engine);
 
         foreach (var action in _engineSetupActions)
         {
             action(engine);
         }
-
-        return engine;
     }
 
     // Use Jint's JSON implementation directly rather than the script's JSON global,
