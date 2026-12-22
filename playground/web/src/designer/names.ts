@@ -35,7 +35,12 @@ export const declaredNames = (code: string | undefined) => code ? namesIn(code).
 
 function read(code: string): Names {
     // As an expression first: `{ a: b }` is an object where a value goes, not a block.
-    try { return analyze([parseExpression(code, { ...OPTIONS, errorRecovery: false })]); } catch { /* statements, then */ }
+    try {
+        const e = parseExpression(code, { ...OPTIONS, errorRecovery: false });
+        // `function f() {}` or `class A {}` alone is a declaration. In parentheses it's a value.
+        const declaration = (e.type === 'FunctionExpression' || e.type === 'ClassExpression') && e.id && !e.extra?.parenthesized;
+        if (!declaration) return analyze([e]);
+    } catch { /* statements, then */ }
     try { return analyze(parse(code, OPTIONS).program.body); } catch { return guess(code); }
 }
 

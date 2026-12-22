@@ -1,8 +1,8 @@
 // What values are available at a point in the flow, and their shapes. Drives the data picker,
 // validation and the TypeScript types of hoisted declarations.
 import type { Catalog } from './catalog';
-import { declaredNames } from './names';
-import { childLists, type Block, type Doc, type Shape, type Value } from './model';
+import { assignedNames, declaredNames } from './names';
+import { childLists, walk, type Block, type Doc, type Shape, type Value } from './model';
 
 export interface Variable {
     name: string;
@@ -84,7 +84,11 @@ export function scopeAt(doc: Doc, list: Block[], index: number): Variable[] {
         if (existing >= 0) vars.splice(existing, 1);
         vars.push(v);
     };
+    const stepNames = new Set<string>();
+    walk(doc.body, b => { const n = b.kind === 'call' || b.kind === 'event' ? b.saveAs : b.kind === 'set' ? b.name : undefined; if (n) stepNames.add(n); });
     const saved = (block: Block) => {
+        // Custom code can set a value a step saves too, and that is what declares it.
+        if (block.kind === 'code') for (const n of assignedNames(block.code)) if (stepNames.has(n) && !vars.some(v => v.name === n)) add({ name: n, shape: ANY, source: 'Custom code', blockId: block.id, icon: 'code' });
         const name = block.kind === 'call' || block.kind === 'event' ? block.saveAs : block.kind === 'set' ? block.name : undefined;
         if (name) add({ name, shape: block.kind === 'set' ? shapeOfValue(block.value, vars) : shapeOfWrite(block) ?? ANY, source: labelOf(block), blockId: block.id, icon: iconOf(block) });
     };
