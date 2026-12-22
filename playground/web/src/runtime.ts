@@ -79,10 +79,13 @@ export class Runtime {
                 resolve(failure('Timeout', `Stopped after ${limit / 1000} seconds. The runtime was restarted.`));
             }, limit);
             this.waiting.set(id, { resolve: r => { clearTimeout(timer); resolve(r); }, onTrace });
-            this.worker!.postMessage({ type: 'activate', id, request: { entryPoint: 'main', ...request } });
+            this.worker!.postMessage({ type: 'activate', id, request: { entryPoint: entryPointOf(request.script), ...request } });
         });
     }
 }
+
+/** `export default async function main` exports `default`, and nothing called `main`. */
+export const entryPointOf = (script: string) => /^\s*export\s+default\s+(async\s+)?function\s+main\b/m.test(script) ? 'default' : 'main';
 
 function failure(name: string, message: string): Response {
     return { status: 'Error', error: { name, message }, stateBytes: 0, suspensions: [], journal: [], logs: [], nowMs: 0, elapsedMs: 0 };

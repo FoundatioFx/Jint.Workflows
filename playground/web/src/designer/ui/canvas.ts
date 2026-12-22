@@ -80,7 +80,12 @@ export class Canvas {
         this.el.addEventListener('dragleave', e => { if (!this.el.contains(e.relatedTarget as Node)) this.endDrag(); });
         this.el.addEventListener('drop', () => this.endDrag());
         document.addEventListener('dragend', () => this.endDrag());
+        // Cards have no height until the canvas is on the page, so a design drawn before then is drawn again. This runs before the browser paints.
+        new ResizeObserver(() => { if (this.unmeasured && this.el.offsetHeight) { this.render(); this.fit(true); } }).observe(this.el);
     }
+
+    /** Drawn while the canvas wasn't on the page, so no card had a height. */
+    private unmeasured = false;
 
     private endDrag() {
         this.dragging = false;
@@ -118,6 +123,7 @@ export class Canvas {
         const heights = new Map<HTMLElement, number>();
         for (const card of this.cards.values()) heights.set(card, card.offsetHeight);
         this.measured = heights;
+        this.unmeasured = !this.el.offsetHeight;
         const layoutRoot = this.layoutList(doc.body, () => this.host.runPhase() === 'completed', 'root');
         const end = h('div', { class: 'end-pill' }, 'End');
         if (!layoutRoot.ends) this.world.append(end);

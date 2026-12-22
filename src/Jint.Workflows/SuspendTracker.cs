@@ -142,6 +142,14 @@ internal sealed class WorkflowTracker
     /// </summary>
     private bool Record(int slot, JournalEntry entry)
     {
+        if (!Fits(entry)) return false;
+        NewJournal[slot] = entry;
+        return true;
+    }
+
+    /// <summary>Counts what an entry stores. False if that takes the run over its state limit, which ends the run.</summary>
+    private bool Fits(JournalEntry entry)
+    {
         _storedBytes += Utf8Bytes(entry.ResultJson) + Utf8Bytes(entry.Error);
         if (_settings.Limits.MaxStateBytes is { } max && _storedBytes > max)
         {
@@ -149,7 +157,6 @@ internal sealed class WorkflowTracker
                 $"The workflow's results are {_storedBytes} bytes, over its state limit of {max}. Keep step results small, or use continueAsNew() to start a fresh journal.");
             return false;
         }
-        NewJournal[slot] = entry;
         return true;
     }
 
@@ -222,8 +229,9 @@ internal sealed class WorkflowTracker
                 // Bad arguments to a suspend function, e.g. sleep('5 minutes'): an error the script can catch.
                 // Journaled, so the call keeps its slot and replay doesn't ask the callback again.
                 var message = $"{DisplaySuspendName(name)}: {(ex is IndexOutOfRangeException ? "missing argument" : ex.Message)}";
-                NewJournal.Add(new JournalEntry(JournalEntry.SuspendErrorType, name, null, error: message));
-                _storedBytes += Utf8Bytes(message);
+                var failed = new JournalEntry(JournalEntry.SuspendErrorType, name, null, error: message);
+                if (!Fits(failed)) throw LimitExceeded!;
+                NewJournal.Add(failed);
                 throw TypeError(message);
             }
         }

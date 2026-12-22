@@ -7,6 +7,12 @@ async function open(page: Page, template = 'support-approval', lang?: 'javascrip
     await expect(page.locator('.card').first()).toBeVisible();
 }
 
+/** Pairs of cards drawn on top of each other. */
+const overlaps = (page: Page) => page.evaluate(() => {
+    const cards = [...document.querySelectorAll('.card')].map(c => ({ title: c.querySelector('.card-title')!.textContent, r: c.getBoundingClientRect() }));
+    return cards.flatMap((a, i) => cards.slice(i + 1).filter(b => a.r.left < b.r.right && b.r.left < a.r.right && a.r.top < b.r.bottom - 1 && b.r.top < a.r.bottom - 1).map(b => `${a.title} / ${b.title}`));
+});
+
 const card = (page: Page, title: string) => page.locator('.card', { has: page.locator('.card-title', { hasText: title }) });
 
 async function startRun(page: Page, options: { auto?: boolean; speed?: string } = {}) {
@@ -24,6 +30,8 @@ test('a first visit offers templates, and picking one draws it', async ({ page }
     await page.goto(url);
     const gallery = page.locator('.gallery');
     await expect(gallery).toBeVisible();
+    // The design behind the gallery is laid out too.
+    expect(await overlaps(page)).toEqual([]);
     await gallery.getByRole('button', { name: /Score a sales lead/ }).click();
     await expect(gallery).toBeHidden();
     await expect(page.locator('.mode-badge')).toHaveText('Script · JavaScript');
@@ -226,6 +234,7 @@ test('remembers the design in this browser', async ({ page }) => {
     await page.goto(url);
     await expect(page.locator('.doc-title')).toHaveValue('Kept');
     await expect(page.locator('.gallery')).toBeHidden();
+    expect(await overlaps(page)).toEqual([]);
 });
 
 test('picks a saved run back up from its state, and spots a design that no longer fits it', async ({ page, context }) => {
@@ -433,6 +442,13 @@ test('a wait made in custom code can be answered from the panel', async ({ page 
     await expect(waiting).toContainText('Waiting for “go”');
     await waiting.getByRole('button', { name: 'Send it' }).click();
     await expect(page.locator('.status-pill')).toHaveText(/Finished/);
+});
+
+test('code that exports main as its default runs', async ({ page }) => {
+    await openCode(page, 'export default async function main() {\n    return 42;\n}');
+    await startRun(page);
+    await expect(page.locator('.status-pill')).toHaveText(/Finished/);
+    await expect(page.locator('.side')).toContainText('42');
 });
 
 test('a run that continues as new offers the next run', async ({ page }) => {

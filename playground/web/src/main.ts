@@ -18,7 +18,7 @@ type Response = {
     stateJson?: string; stateBytes: number; runId?: string; parentRunId?: string;
     suspensions: Suspension[]; journal: JournalEntry[]; logs: Log[]; nowMs: number; elapsedMs: number;
 };
-type Request = { action: 'start' | 'resume' | 'event' | 'timeout'; script: string; entryPoint: string; argsJson?: string; stateJson?: string; nowMs: number; eventName?: string; payloadJson?: string; suspensionId?: number };
+type Request = { action: 'start' | 'resume' | 'event' | 'timeout'; script: string; argsJson?: string; stateJson?: string; nowMs: number; eventName?: string; payloadJson?: string; suspensionId?: number };
 type Example = { id: string; name: string; file: string; args: unknown[] | string; description: string; events?: Record<string, string>; code: string; /** For a shared script, the example it was made from. */ from?: string };
 type Activation = { label: string; detail?: string; response: Response; replayed: number; scriptChanged: boolean };
 type Saved = { version: 1; example: string; code: Record<string, string>; args: Record<string, string>; /** The last script opened from a link. */ shared?: Example };
@@ -176,7 +176,7 @@ async function run() {
     }
     clock = startOfMinute(Date.now());
     session = { startScript: scriptModel.getValue(), activations: [], payloads: new Map() };
-    await step('Started', undefined, { action: 'start', script: scriptModel.getValue(), entryPoint: 'main', argsJson, nowMs: clock });
+    await step('Started', undefined, { action: 'start', script: scriptModel.getValue(), argsJson, nowMs: clock });
 }
 
 async function step(label: string, detail: string | undefined, request: Request) {
@@ -198,7 +198,7 @@ async function step(label: string, detail: string | undefined, request: Request)
 
 function resume(label: string, detail: string | undefined, action: Request['action'], extra: Partial<Request> = {}) {
     if (!session?.state) return;
-    return step(label, detail, { action, script: scriptModel.getValue(), entryPoint: 'main', stateJson: session.state, nowMs: clock, ...extra });
+    return step(label, detail, { action, script: scriptModel.getValue(), stateJson: session.state, nowMs: clock, ...extra });
 }
 
 function setBusy(on: boolean) {

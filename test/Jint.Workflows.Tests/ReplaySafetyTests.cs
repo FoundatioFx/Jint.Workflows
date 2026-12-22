@@ -149,4 +149,17 @@ public class ReplaySafetyTests
 
         Assert.IsType<WorkflowLimitExceededException>(result.Exception);
     }
+
+    [Fact]
+    public void CaughtWaitErrorsCountTowardsTheStateLimit()
+    {
+        var workflow = new WorkflowEngine().UseLimits(new WorkflowLimits { MaxStateBytes = 10_000 });
+        workflow.RegisterSuspendFunction("pause", _ => throw new FormatException(new string('x', 1_000)));
+
+        // Never suspends, so nothing else checks the size.
+        var result = workflow.RunWorkflow("async function main() { for (let i = 0; i < 100; i++) { try { await pause(); } catch {} } return 'done'; }", "main");
+
+        Assert.Equal(WorkflowStatus.Faulted, result.Status);
+        Assert.IsType<WorkflowLimitExceededException>(result.Exception);
+    }
 }
