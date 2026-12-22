@@ -10,7 +10,7 @@ import { Canvas, type Slot } from './canvas';
 import { h, popover } from './dom';
 import type { FieldEnv } from './fields';
 import { inspectBlock, inspectStart } from './inspector';
-import { icon } from './icons';
+import { icon, type IconName } from './icons';
 
 export type RunPhase = 'idle' | 'running' | 'suspended' | 'completed' | 'faulted';
 
@@ -373,7 +373,7 @@ export class ScriptDesigner {
         const block = findBlock(this.doc.body, id);
         if (!block) return;
         const at = locate(this.doc.body, id)!;
-        const item = (glyph: string, label: string, fn: () => void, enabled = true, danger = false) =>
+        const item = (glyph: IconName, label: string, fn: () => void, enabled = true, danger = false) =>
             h('button', { class: `menu-item ${danger ? 'danger' : ''}`, disabled: !enabled, onclick: () => { close(); fn(); } }, h('span', null, icon(glyph)), label);
         const menu = h('div', { class: 'menu' },
             item('copy', 'Duplicate', () => this.duplicate(id)),

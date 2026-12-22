@@ -56,6 +56,17 @@ test('adds a step with the + menu and fills it in with data from earlier steps',
     await expect(page.locator('.problems-pill')).toBeHidden();
 });
 
+test('every action in the step menu has an icon', async ({ page }) => {
+    await open(page);
+    // A step that contains others, so the menu also offers to hide them.
+    await page.locator('.card', { has: page.locator('.card-more') }).filter({ hasText: 'If' }).first().getByLabel('More actions').click();
+    const items = page.locator('.menu .menu-item');
+    await expect(items.filter({ hasText: 'Move up' })).toBeVisible();
+    // An unknown icon name is drawn as text instead of an svg.
+    await expect(items.locator('svg.icon')).toHaveCount(await items.count());
+    await expect(items.locator('.emoji')).toHaveCount(0);
+});
+
 test('deletes, undoes and redoes from the keyboard', async ({ page }) => {
     await open(page);
     const slack = card(page, 'Post to Slack').first();
