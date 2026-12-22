@@ -36,6 +36,10 @@ export interface Param {
     sample?: unknown;
     /** A default value as code, e.g. `1`. */
     defaultCode?: string;
+    /** `input?: string` */
+    optional?: boolean;
+    /** Its type as written in the code, when `shape` can't say all of it: `Order`, `'a' | 'b'`. */
+    type?: string;
 }
 
 /** A piece of text with values from earlier steps mixed in: `Hi {user.name}!` */
@@ -84,6 +88,8 @@ export interface CallBlock extends BlockBase {
     args: Record<string, Value | undefined>;
     /** Save the result under this name. */
     saveAs?: string;
+    /** The type the code gives the saved name: `const order: Order = ...` */
+    type?: string;
 }
 
 /** `await sleep('3d')` */
@@ -99,6 +105,10 @@ export interface EventBlock extends BlockBase {
     saveAs?: string;
     /** What the event carries, for the data picker and the "send event" form. */
     payload?: Shape;
+    /** Its type as written in the code, when `payload` can't say all of it. */
+    payloadType?: string;
+    /** The type the code gives the saved name: `const review: Review = ...` */
+    type?: string;
     timeout?: Value;
     /**
      * What happens when the timeout passes: `branch` runs `onTimeout` (try/catch on TimeoutError),
@@ -176,6 +186,8 @@ export interface TryBlock extends BlockBase {
     kind: 'try';
     body: Block[];
     errorName: string;
+    /** `catch (error: unknown)` */
+    errorType?: string;
     handler: Block[];
 }
 
@@ -184,6 +196,8 @@ export interface SetBlock extends BlockBase {
     kind: 'set';
     name: string;
     value: Value;
+    /** The type the code gives the name: `let total: number = 0` */
+    type?: string;
 }
 
 /** Writes to the run log: `console.log(message)` */
@@ -234,6 +248,10 @@ export interface Doc {
     body: Block[];
     /** Top-level code that isn't `main` or a type: constants, helper functions. Kept as is. */
     prelude?: string;
+    /** How the code exports `main`, if it does. */
+    exported?: 'export' | 'export default';
+    /** What the code says `main` returns: `Promise<string>`. */
+    returns?: string;
     /** Sample event payloads (JSON text) for test runs, by event name. */
     samples?: Record<string, string>;
 }
@@ -262,6 +280,23 @@ export function childLists(block: Block): { key: string; label: string; blocks: 
             : [];
         default: return [];
     }
+}
+
+/**
+ * Changes what an event does when nobody responds. Without a path of its own for that, there is one way on, so
+ * the steps for when it arrives move after the event. Returns how many timeout steps no longer run: they stay
+ * with the event, for when it gets that path back.
+ */
+export function setTimeoutMode(doc: Doc, block: EventBlock, timeout: Value | undefined, mode: EventBlock['onTimeoutMode']): number {
+    const had = childLists(block);
+    const at = locate(doc.body, block.id);
+    block.timeout = timeout;
+    block.onTimeoutMode = mode;
+    if (!had.length || childLists(block).length) return 0;
+    if (at && block.received?.length) at.list.splice(at.index + 1, 0, ...block.received.splice(0));
+    let left = 0;
+    walk(block.onTimeout ?? [], () => left++);
+    return left;
 }
 
 /** How many steps are inside a block, at any depth. */

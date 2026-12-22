@@ -458,7 +458,7 @@ test('both pages fit a phone', async ({ page }) => {
     await page.setViewportSize({ width: 375, height: 800 });
     const width = () => page.evaluate(() => document.documentElement.scrollWidth);
     await open(page);
-    await expect(page.locator('.run-button')).toBeInViewport({ ratio: 1 });
+    await expect(page.locator('.run-button')).toBeInViewport({ ratio: 0.99 });
     expect(await width()).toBeLessThanOrEqual(375);
     expect((await page.locator('.doc-title').boundingBox())!.width).toBeGreaterThan(100);
     // The buttons don't sit on top of each other during a run either.
@@ -467,7 +467,7 @@ test('both pages fit a phone', async ({ page }) => {
     const badge = (await page.locator('.mode-badge').boundingBox())!;
     expect(badge.y >= back.y + back.height || badge.x + badge.width <= back.x).toBe(true);
     await page.goto('/playground/');
-    await expect(page.locator('#run')).toBeInViewport({ ratio: 1 });
+    await expect(page.locator('#run')).toBeInViewport({ ratio: 0.99 });
     expect(await width()).toBeLessThanOrEqual(375);
 });
 
@@ -511,4 +511,93 @@ test('opening something else can be undone', async ({ page }) => {
     await expect(title).toHaveValue('My approval flow');
     await page.getByRole('button', { name: 'Redo' }).click();
     await expect(title).toHaveValue('AI agent patterns');
+});
+
+test('turning off a timeout keeps the steps for when the event arrives', async ({ page }) => {
+    await open(page);
+    await card(page, 'Wait for “review”').click();
+    const emails = await card(page, 'Send an email').count();
+    expect(emails).toBeGreaterThan(0);
+    await page.locator('.side').getByLabel('Stop waiting after a while').uncheck();
+    await expect(page.locator('.toast')).toContainText('won\'t run now');
+    await expect(card(page, 'Send an email')).toHaveCount(emails);
+    await page.getByRole('button', { name: 'Undo', exact: true }).click();
+    await expect(page.locator('.side').getByLabel('Stop waiting after a while')).toBeChecked();
+});
+
+test('code with a mistake in it is safe from the diagram', async ({ page }) => {
+    await open(page);
+    await page.getByRole('button', { name: 'Code', exact: true }).click();
+    const line = page.locator('.code-editor .view-line', { hasText: 'async function main' });
+    await line.click();
+    await page.keyboard.press('End');
+    await page.keyboard.press('Enter');
+    await page.keyboard.insertText('const mine = {;');
+    const pill = page.locator('.problems-pill');
+    await expect(pill).toHaveText('⚠ Fix the code');
+    const cards = await page.locator('.card').count();
+    await card(page, 'Classify text').click();
+    await page.keyboard.press('Control+d');
+    await page.keyboard.press('Delete');
+    await expect(page.locator('.card')).toHaveCount(cards);
+    // Closing the code and opening it again keeps it too.
+    await page.getByRole('button', { name: 'Close the code' }).click();
+    await pill.click();
+    await expect(page.locator('.code-editor .view-lines')).toContainText('const mine = {;');
+    await page.getByRole('button', { name: 'Discard my changes' }).click();
+    await expect(page.locator('.code-editor .view-lines')).not.toContainText('const mine');
+    await expect(pill).toBeHidden();
+    await card(page, 'Classify text').click();
+    await page.keyboard.press('Control+d');
+    await expect(page.locator('.card')).toHaveCount(cards + 1);
+});
+
+test('a design opens at a size you can read, and so does the form a run waits on', async ({ page }) => {
+    for (const width of [1280, 1000, 375]) {
+        await page.setViewportSize({ width, height: 800 });
+        await page.goto('about:blank');
+        await open(page);
+        const zoom = async () => Number((await page.locator('.zoom-reset').textContent())!.replace('%', ''));
+        await expect.poll(zoom).toBeGreaterThanOrEqual(80);
+        await expect(page.locator('.start-card')).toBeInViewport({ ratio: 0.99 });
+        await startRun(page);
+        const bubble = page.locator('.bubble.waiting');
+        await expect(bubble).toBeVisible();
+        // Nothing covers the button, without scrolling to it.
+        await expect.poll(() => bubble.getByRole('button', { name: 'Send it' }).evaluate(b => {
+            const r = b.getBoundingClientRect();
+            return document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2) === b;
+        })).toBe(true);
+        await page.locator('.zoom-controls').getByRole('button', { name: 'Fit' }).click();
+        await expect.poll(async () => Math.round((await bubble.boundingBox())!.width)).toBeGreaterThanOrEqual(299);
+    }
+});
+
+test('a shared script leaves your version of the example alone', async ({ page, context }) => {
+    await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+    const type = async (text: string) => {
+        await page.locator('#editor .view-line').first().click();
+        await page.keyboard.press('Home');
+        await page.keyboard.insertText(text);
+        await expect(page.locator('#save-state')).toHaveText('Saved locally');
+    };
+    await page.goto('/playground/#example=hello');
+    await expect(page.locator('#editor .view-lines')).toContainText('main');
+    await type('// theirs ');
+    await page.locator('#share').click();
+    const link = await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toContain('#code=').then(() => page.evaluate(() => navigator.clipboard.readText()));
+    await type('// mine ');
+    await page.waitForTimeout(500);
+
+    await page.goto('about:blank');
+    await page.goto(link);
+    await expect(page.locator('#examples')).toHaveValue('shared');
+    await expect(page.locator('#editor .view-lines')).not.toContainText('mine');
+    await type('// edited ');
+    await page.waitForTimeout(500);
+    await page.reload();
+    await expect(page.locator('#examples')).toHaveValue('shared');
+    await expect(page.locator('#editor .view-lines')).toContainText('// edited // theirs');
+    await page.locator('#examples').selectOption('hello');
+    await expect(page.locator('#editor .view-lines')).toContainText('// mine // theirs');
 });

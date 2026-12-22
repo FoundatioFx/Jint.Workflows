@@ -19,9 +19,9 @@ type Response = {
     suspensions: Suspension[]; journal: JournalEntry[]; logs: Log[]; nowMs: number; elapsedMs: number;
 };
 type Request = { action: 'start' | 'resume' | 'event' | 'timeout'; script: string; entryPoint: string; argsJson?: string; stateJson?: string; nowMs: number; eventName?: string; payloadJson?: string; suspensionId?: number };
-type Example = { id: string; name: string; file: string; args: unknown[]; description: string; events?: Record<string, string>; code: string };
+type Example = { id: string; name: string; file: string; args: unknown[] | string; description: string; events?: Record<string, string>; code: string; /** For a shared script, the example it was made from. */ from?: string };
 type Activation = { label: string; detail?: string; response: Response; replayed: number; scriptChanged: boolean };
-type Saved = { version: 1; example: string; code: Record<string, string>; args: Record<string, string> };
+type Saved = { version: 1; example: string; code: Record<string, string>; args: Record<string, string>; /** The last script opened from a link. */ shared?: Example };
 
 const sources = import.meta.glob('../../examples/*.js', { query: '?raw', import: 'default', eager: true }) as Record<string, string>;
 const examples: Example[] = (catalog as Omit<Example, 'code'>[]).map(e => ({ ...e, code: sources[`../../examples/${e.file}`] ?? '' }));
@@ -410,7 +410,7 @@ function changed() {
 scriptModel.onDidChangeContent(changed);
 $('input').oninput = changed;
 
-const argsText = (e: Example) => JSON.stringify(e.args, null, 2);
+const argsText = (e: Example) => typeof e.args === 'string' ? e.args : JSON.stringify(e.args, null, 2);
 function load(example: Example, code?: string, args?: string) {
     current = example;
     session = undefined;
@@ -424,8 +424,11 @@ function load(example: Example, code?: string, args?: string) {
     panel('timeline');
 }
 const select = $<HTMLSelectElement>('examples');
-select.append(...examples.map(e => new Option(e.name, e.id)));
-select.onchange = () => { const e = examples.find(x => x.id === select.value); if (e) { history.replaceState(null, '', `#example=${e.id}`); load(e); } };
+/** The examples, after the script opened from a link: that one has its own place, so it doesn't replace your version of an example. */
+const scripts = () => saved.shared ? [saved.shared, ...examples] : examples;
+const listScripts = () => select.replaceChildren(...scripts().map(e => new Option(e.name, e.id)));
+listScripts();
+select.onchange = () => { const e = scripts().find(x => x.id === select.value); if (e) { history.replaceState(null, '', `#example=${e.id}`); load(e); } };
 $('reset').onclick = () => { if (!current) return; delete saved.code[current.id]; delete saved.args[current.id]; load(current, current.code, argsText(current)); };
 
 async function encodeShare(data: object) {
@@ -435,7 +438,7 @@ async function encodeShare(data: object) {
     for (const b of buffer) binary += String.fromCharCode(b);
     return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 }
-async function decodeShare(text: string): Promise<{ e?: string; c?: string; a?: string }> {
+async function decodeShare(text: string): Promise<{ e?: string; c?: string; a?: string; n?: string; ev?: Record<string, string> }> {
     const binary = atob(text.replace(/-/g, '+').replace(/_/g, '/'));
     const bytes = Uint8Array.from(binary, c => c.charCodeAt(0));
     const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('deflate-raw'));
@@ -443,7 +446,7 @@ async function decodeShare(text: string): Promise<{ e?: string; c?: string; a?: 
 }
 $('share').onclick = async () => {
     if (!current) return;
-    const code = await encodeShare({ e: current.id, c: scriptModel.getValue(), a: $<HTMLTextAreaElement>('input').value });
+    const code = await encodeShare({ e: current.from ?? current.id, ...(current.id === 'shared' ? { n: current.name, ev: current.events } : {}), c: scriptModel.getValue(), a: $<HTMLTextAreaElement>('input').value });
     const url = `${location.origin}${location.pathname}#code=${code}`;
     copy(url, 'Link copied', () => { history.replaceState(null, '', `#code=${code}`); toast('The browser blocked copying. The link is in the address bar.'); });
 };
@@ -475,15 +478,23 @@ async function fromHash() {
     if (shared) {
         try {
             const data = await decodeShare(shared);
-            const example = examples.find(e => e.id === data.e) ?? examples[0];
-            load(example, data.c ?? example.code, data.a ?? argsText(example));
-            // Opened once: a reload shouldn't put the link's version over what you've changed since.
-            history.replaceState(null, '', `#example=${example.id}`);
+            const example = examples.find(e => e.id === data.e);
+            const next: Example = {
+                id: 'shared', name: data.n ?? `${example?.name ?? 'Script'} (shared)`, file: '', from: example?.id,
+                code: data.c ?? example?.code ?? '', args: data.a ?? (example ? argsText(example) : '[]'), events: data.ev ?? example?.events,
+                description: 'Opened from a link. Your own versions of the examples are as you left them.',
+            };
+            // The same link again keeps what you've changed since.
+            if (saved.shared?.code !== next.code || argsText(saved.shared) !== next.args) { delete saved.code.shared; delete saved.args.shared; }
+            saved.shared = next;
+            listScripts();
+            load(next);
+            history.replaceState(null, '', '#example=shared');
             return;
         } catch { toast("That shared link couldn't be read."); }
     }
-    const byId = examples.find(e => e.id === hash.get('example'));
-    load(byId ?? examples.find(e => e.id === saved.example) ?? examples[0]);
+    const byId = scripts().find(e => e.id === hash.get('example'));
+    load(byId ?? scripts().find(e => e.id === saved.example) ?? examples[0]);
 }
 window.addEventListener('hashchange', () => void fromHash());
 

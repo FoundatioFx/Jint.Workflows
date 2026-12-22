@@ -84,7 +84,7 @@ const modeBadge = h('button', { class: 'mode-badge', title: 'Workflow or script,
 const undoButton = h('button', { class: 'icon-text', title: 'Undo (Ctrl+Z)', 'aria-label': 'Undo', onclick: () => designer.undo() }, icon('undo-2'));
 const redoButton = h('button', { class: 'icon-text', title: 'Redo (Ctrl+Shift+Z)', 'aria-label': 'Redo', onclick: () => designer.redo() }, icon('redo-2'));
 const codeButton = h('button', { class: 'toggle', 'aria-pressed': 'false', title: 'Show the code this builds', onclick: () => toggleCode() }, icon('braces'), 'Code');
-const problemsButton = h('button', { class: 'problems-pill', title: 'Things to fix', onclick: () => designer.select(undefined) });
+const problemsButton = h('button', { class: 'problems-pill', title: 'Things to fix', onclick: () => { if (codeError) { toggleCode(true); editor?.focus(); } else designer.select(undefined); } });
 const runButton = h('button', { class: 'primary run-button', disabled: true, title: 'Starting .NET…', onclick: () => openRunDialog() }, icon('play', 15), 'Run');
 const stopButton = h('button', { class: 'stop-button', hidden: true, onclick: () => stopRun() }, icon('pencil'), 'Back to editing');
 const statusLine = h('span', { class: 'status-line', role: 'status' });
@@ -108,11 +108,13 @@ const header = h('header', { class: 'app-header' },
 
 const codeHost = h('div', { class: 'code-editor' });
 const codeNote = h('span', { class: 'code-note' });
+const discardButton = h('button', { class: 'link', hidden: true, title: 'Go back to the code of the diagram', onclick: () => { codeFromDesigner(); showCode(); updateHeader(); } }, 'Discard my changes');
 const codeDrawer = h('section', { class: 'code-drawer', hidden: true, 'aria-label': 'Code' },
     h('div', { class: 'code-bar' },
         h('strong', null, 'Code'), codeNote,
         h('span', { class: 'spacer' }),
-        h('button', { class: 'link', onclick: () => copy(current.code, 'Code copied') }, 'Copy'),
+        discardButton,
+        h('button', { class: 'link', onclick: () => copy(editor ? codeModel().getValue() : current.code, 'Code copied') }, 'Copy'),
         h('button', { class: 'icon-text', 'aria-label': 'Close the code', onclick: () => toggleCode(false) }, icon('x'))),
     codeHost);
 const resizer = h('div', { class: 'drawer-resizer', role: 'separator', 'aria-orientation': 'horizontal', 'aria-label': 'Resize the code', hidden: true });
@@ -149,6 +151,15 @@ let codeSource: 'designer' | 'code' = 'designer';
 let codePending = false;
 let codeError: string | undefined;
 
+/** While the code can't be read, the diagram waits: a change there would write the code again, over what you typed. */
+function setCodeError(message: string | undefined) {
+    if (codeError === message) return;
+    const changed = !codeError !== !message;
+    codeError = message;
+    discardButton.hidden = !message;
+    if (changed) { designer.setReadOnly(!!message); updateHeader(); }
+}
+
 function ensureEditor() {
     if (editor) return editor;
     editor = monaco.editor.create(codeHost, {
@@ -174,9 +185,10 @@ function showCode() {
     if (!editor) return;
     const model = codeModel();
     settingCode = true;
+    const mine = codePending || codeError !== undefined;
     // Both files are global scripts to the type checker: the other one would clash with this `main`.
     for (const other of Object.values(models)) if (other !== model && other.getValue()) other.setValue('');
-    if (model.getValue() !== current.code) model.setValue(current.code);
+    if (!mine && model.getValue() !== current.code) model.setValue(current.code);
     settingCode = false;
     if (editor.getModel() !== model) editor.setModel(model);
     highlightCode(designer.selected);
@@ -196,7 +208,7 @@ const codeEdited = debounce(() => {
     codePending = false;
     try {
         const parsed = parseCode(text, { mode: doc.mode, language: languageOf(doc) }, catalog, doc);
-        codeError = undefined;
+        setCodeError(undefined);
         parsed.doc.name = doc.name;
         doc = parsed.doc;
         current = { code: text, ranges: parsed.ranges, mainStart: parsed.mainStart };
@@ -211,7 +223,7 @@ const codeEdited = debounce(() => {
         updateHeader();
     } catch (e) {
         const err = e as ParseError;
-        codeError = err.message;
+        setCodeError(err.message);
         codeNote.textContent = `The diagram updates when the code is valid: ${err.message}`;
         codeNote.className = 'code-note error';
         if (err.line) monaco.editor.setModelMarkers(codeModel(), 'designer', [{ severity: monaco.MarkerSeverity.Error, message: err.message, startLineNumber: err.line, startColumn: (err.column ?? 0) + 1, endLineNumber: err.line, endColumn: (err.column ?? 0) + 2 }]);
@@ -253,7 +265,7 @@ function paintCodeRun() {
 function codeFromDesigner() {
     codeEdited.cancel();
     codeSource = 'designer';
-    codeError = undefined;
+    setCodeError(undefined);
     codePending = false;
     codeNote.textContent = '';
     codeNote.className = 'code-note';
@@ -275,11 +287,11 @@ function updateHeader() {
     modeBadge.replaceChildren(`${doc.mode === 'workflow' ? 'Workflow' : 'Script'} · ${languageOf(doc) === 'typescript' ? 'TypeScript' : 'JavaScript'}`, icon('chevron-down', 12));
     modeBadge.className = `mode-badge ${doc.mode}`;
     modeBadge.disabled = !!session;
-    undoButton.disabled = !designer.canUndo || !!session;
-    redoButton.disabled = !designer.canRedo || !!session;
+    undoButton.disabled = !designer.canUndo || !!session || !!codeError;
+    redoButton.disabled = !designer.canRedo || !!session || !!codeError;
     const errors = designer.allProblems.filter(p => p.severity === 'error').length;
-    problemsButton.hidden = !errors || !!session;
-    problemsButton.textContent = `⚠ ${plural(errors, 'thing')} to fix`;
+    problemsButton.hidden = (!errors && !codeError) || !!session;
+    problemsButton.textContent = codeError ? '⚠ Fix the code' : `⚠ ${plural(errors, 'thing')} to fix`;
     runButton.title = runtimeReady ? '' : runButton.title;
     runButton.disabled = !runtimeReady || !!session?.busy;
     runButton.hidden = !!session;
@@ -291,6 +303,7 @@ function updateHeader() {
 function openDoc(next: Doc, message?: string) {
     designer.flush();
     if (codePending) codeEdited.flush();
+    if (codeError && !confirm('Your last changes to the code have a mistake, so they aren\'t in the design yet. Open this and lose them?')) return;
     // On a first visit there's nothing of yours to bring back.
     const replaced = loadSaved() || designer.canUndo ? doc.name || 'Untitled' : undefined;
     setDoc(next, replaced === undefined ? 'clear' : 'open');
@@ -823,16 +836,17 @@ function javaScriptCode(): string {
 async function share() {
     designer.flush();
     if (codePending) codeEdited.flush();
+    if (codeError) { toast(`Fix the code first: ${codeError}`); return; }
     const code = await encodeShare({ doc });
     const url = `${location.origin}${location.pathname}#d=${code}`;
     copy(url, 'Link copied. Anyone with it gets this design.');
 }
 
-/** The playground takes a share link of { e: example, c: code, a: arguments JSON }. */
+/** The playground takes a share link of { e: example, n: name, c: code, a: arguments JSON, ev: sample events }. */
 async function openInPlayground() {
     designer.flush();
     if (codePending) codeEdited.flush();
-    const code = await encodeShare({ e: 'hello', c: javaScriptCode(), a: JSON.stringify(doc.params.map(p => p.sample ?? null), null, 2) });
+    const code = await encodeShare({ n: doc.name, ev: doc.samples, c: javaScriptCode(), a: JSON.stringify(doc.params.map(p => p.sample ?? null), null, 2) });
     location.href = `../#code=${code}`;
 }
 

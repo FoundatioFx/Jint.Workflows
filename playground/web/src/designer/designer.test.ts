@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { playgroundCatalog } from './catalog';
 import { generate } from './codegen';
-import { emptyDoc, languageOf, walk, type Block, type Doc } from './model';
+import { emptyDoc, languageOf, setTimeoutMode, walk, type Block, type Doc } from './model';
 import { assignedNames, codeNames, declaredNames } from './names';
 import { parseCode } from './parse';
 import { scopeAt, useCatalog } from './scope';
@@ -547,5 +547,180 @@ describe('full review regressions', () => {
                 expect(scopeAt(doc, doc.body, 0).map(v => v.name)).toContain('helper');
             }
         });
+    });
+
+    describe('comments and types', () => {
+        /** Opens code and writes it again. Every comment and type listed has to be in it, and reading that back changes nothing. */
+        const keeps = (code: string, language: 'javascript' | 'typescript', texts: string[]) => {
+            const doc = read(code, language);
+            const out = gen(doc);
+            for (const x of texts) expect(out).toContain(x);
+            expect(roundTripIn(out, language)).toBe(out);
+            expect(() => parseCode(language === 'typescript' ? stripTypes(out) : out, { mode: 'workflow', language: 'javascript' }, playgroundCatalog)).not.toThrow();
+            return { doc, out };
+        };
+        const roundTripIn = (code: string, language: 'javascript' | 'typescript') => gen(read(code, language));
+
+        it('keeps every comment', () => {
+            const code = `/* License 1 */
+// About this.
+
+// More about this.
+const LIMIT = 5; // limit why
+
+/** Doubles. */
+function twice(n) { return n * 2; } // twice why
+
+/**
+ * Routes it.
+ * @param {string} kind What kind it is.
+ * @param {{ a: string }} data
+ */
+async function main(kind, data) {
+    // before if
+    if (kind === 'a') { // on the brace
+        // Intentionally nothing: finance handles these by hand.
+    } // before else
+    else {
+        const id = twice(LIMIT); // end of line
+        /* block
+         * comment */
+        console.log(id, /* inside a call */ 'x');
+        // end of else
+    }
+    switch (kind) {
+        // before a case
+        case 'x': // on a case
+            console.log('x');
+            // before break
+            break;
+        default:
+            // nothing here
+    }
+    try { // try brace
+        // before the wait
+        const reply = await waitForEvent('go', { timeout: '1d' }); // the wait
+        // got it
+        console.log(reply);
+    } catch (e) { // catch brace
+        if (e.name !== 'TimeoutError') throw e; // guard
+        // too late
+    }
+    await Promise.all([
+        // first branch
+        (async () => { /* empty branch */ })(),
+        sleep('1h'), // second
+    ]);
+    const o = {
+        // about a
+        a: 1,
+        b: kind /* about b */ + 'x',
+    };
+    while (kind /* while */) {
+        // body
+    }
+    return o; // done
+    // after return
+}
+// end of file
+/* last */
+`;
+            const all = [...code.matchAll(/\/\/ (.*)|\/\*+ ?([^*\n]+?) ?\*\//g)].map(m => (m[1] ?? m[2]).trim());
+            expect(all.length).toBeGreaterThan(30);
+            keeps(code, 'javascript', [...all, 'Routes it.', 'kind: What kind it is.', 'block\n        // comment']);
+        });
+
+        it('keeps a comment that is all a branch has', () => {
+            const { doc } = keeps('async function main(a) {\n    if (a) {\n        // Finance does these by hand.\n    }\n}\n', 'javascript', ['// Finance does these by hand.']);
+            expect((doc.body[0] as Extract<Block, { kind: 'if' }>).then).toMatchObject([{ kind: 'code' }]);
+            expect(errors(doc)).toEqual([]);
+        });
+
+        it('keeps types the design has no words for', () => {
+            keeps(`type Kind = 'a' | 'b';
+
+export interface Order {
+    /** in cents */
+    total: number;
+    kind: Kind;
+}
+
+export default async function main(order: Order, note?: string, tags: Set<string> = new Set()): Promise<string | undefined> {
+    let x: string | number = 1;
+    x = order.kind;
+    const u: Kind = 'a';
+    let later: Map<string, Order>;
+    if (order.total > 1) {
+        later = new Map();
+    } else {
+        later = new Map([['a', order]]);
+    }
+    try {
+        const reply = await waitForEvent<Kind>('go', { timeout: '1d' });
+        console.log(reply, later);
+    } catch (e: unknown) {
+        if (e.name !== 'TimeoutError') throw e;
+    }
+    try {
+        console.log(u);
+    } catch (problem: unknown) {
+        console.log(problem as Kind);
+    }
+    return note;
+}
+`, 'typescript', ["type Kind = 'a' | 'b';", '/** in cents */', 'export interface Order {', 'export default async function main(order: Order, note?: string, tags: Set<string> = new Set()): Promise<string | undefined> {',
+                'let x: string | number = 1;', "const u: Kind = 'a';", 'let later: Map<string, Order>;', "waitForEvent<Kind>('go'", 'catch (problem: unknown)', 'problem as Kind']);
+        });
+
+        it('keeps JSDoc types', () => {
+            keeps(`/** @typedef {'a' | 'b'} Kind */
+
+/**
+ * @param {Kind} kind
+ * @param {string} [note]
+ */
+async function main(kind, note) {
+    /** @type {string | number} */
+    let x = 1;
+    x = kind;
+    /** @type {Kind} */
+    let k;
+    if (note) {
+        k = kind;
+    }
+    /** @type {Kind} */
+    const r = await waitForEvent('go');
+    return [x, k, r];
+}
+`, 'javascript', ["/** @typedef {'a' | 'b'} Kind */", '@param {Kind} kind', '@param {string} [note]', '/** @type {string | number} */\n    let x', '/** @type {Kind} */\n    let k;', "/** @type {Kind} */\n    const r = await"]);
+        });
+
+        it('writes an interface again only when it is all there is to it', () => {
+            const plain = 'interface Order {\n    id: string;\n}\n\nasync function main(order: Order) {\n    return order.id;\n}\n';
+            const { doc, out } = keeps(plain, 'typescript', []);
+            expect(out).toBe(plain);
+            expect(doc.prelude).toBeUndefined();
+            expect(doc.params[0].type).toBeUndefined();
+            const used = keeps(plain.replace('return order.id', 'const same = order as Order;\n    return same'), 'typescript', ['order as Order', 'interface Order {']);
+            expect(used.out.match(/interface Order/g)).toHaveLength(1);
+        });
+
+        it('keeps directives', () => {
+            keeps("// About.\n'use strict';\n\nasync function main() {\n    'use strict';\n    return 1;\n}\n", 'javascript', ["// About.\n\n'use strict';", "{\n    'use strict';"]);
+        });
+    });
+
+    it('keeps the main path when an event stops having a timeout path', () => {
+        const step = (id: string): Block => ({ kind: 'log', id, level: 'log', message: { t: 'text', parts: [id] } });
+        for (const [timeout, mode] of [[undefined, 'branch'], [{ t: 'text', parts: ['1d'] }, 'value'], [{ t: 'text', parts: ['1d'] }, 'fail']] as const) {
+            const event: Extract<Block, { kind: 'event' }> = { kind: 'event', id: 'e', event: 'go', timeout: { t: 'text', parts: ['1d'] }, onTimeoutMode: 'branch', received: [step('a'), step('b')], onTimeout: [step('late')] };
+            const doc = wf([event, step('after')]);
+            expect(setTimeoutMode(doc, event, timeout && { ...timeout, parts: [...timeout.parts] }, mode)).toBe(1);
+            expect(doc.body.map(b => b.id)).toEqual(['e', 'a', 'b', 'after']);
+            // Taking the path back brings its steps back.
+            setTimeoutMode(doc, event, { t: 'text', parts: ['1d'] }, 'branch');
+            expect(event.onTimeout!.map(b => b.id)).toEqual(['late']);
+            expect(gen(doc)).toContain("console.log('late')");
+        }
     });
 });

@@ -40,7 +40,7 @@ Either way, the code view type-checks the inputs and what each step gives back. 
 
 ## The code is the diagram
 
-Open **Code** to see what the diagram builds, side by side. Select a step and its lines light up; click in the code and the step is selected. Edit the code and the diagram follows as soon as it parses:
+Open **Code** to see what the diagram builds, side by side. Select a step and its lines light up; click in the code and the step is selected. Edit the code and the diagram follows as soon as it parses. Until it does, the diagram can't be changed, so nothing overwrites what you're typing; **Discard my changes** goes back to the diagram's code.
 
 | Block | Code |
 | --- | --- |
@@ -55,7 +55,7 @@ Open **Code** to see what the diagram builds, side by side. Select a step and it
 | Finish, Fail, Start over fresh | `return`, `throw new Error(...)`, `continueAsNew(...)` |
 | A note on a card | A `//` comment above its code |
 
-Code with no block, like a helper function or an unusual loop, becomes a *Custom code* block that keeps the code exactly as written, so opening code in the designer never loses anything. All of the playground's examples open with no custom code at all.
+Code with no block, like a helper function or an unusual loop, becomes a *Custom code* block that keeps the code exactly as written. Comments and types stay too: a comment goes on the card it's next to, or gets a card of its own when there's no step after it, and types the diagram can't show stay in the setup code. The layout of the code isn't kept: it's written again in the designer's style, a comment at the end of a line moves above it, and `x += 1` becomes `x = x + 1`. All of the playground's examples open with no custom code at all.
 
 A design has one set of names. When code uses a name again in an inner block for a different value, the inner one gets a name of its own (`total` becomes `total2`). A value that only a loop's steps use starts fresh each round, unless a step reads it before the step that sets it.
 

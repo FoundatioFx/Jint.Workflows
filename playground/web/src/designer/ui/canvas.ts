@@ -431,6 +431,7 @@ export class Canvas {
                         bubble.classList.add('run-bubble');
                         this.world.append(bubble);
                         this.bubbles.push(bubble);
+                        bubble.dataset.card = id;
                         this.placeBubble(bubble, Number(t[1]), Number(t[2]), id);
                     }
                 }
@@ -443,10 +444,27 @@ export class Canvas {
         for (const l of this.labels) { l.node.style.transform = `translate(${l.x - l.node.offsetWidth / 2}px, ${l.y}px)`; }
     }
 
-    /** Beside the card, on whichever side doesn't cover other cards. */
+    private placeOf(id: string): { x: number; y: number } | undefined {
+        const t = /translate\(([-\d.]+)px, ([-\d.]+)px\)/.exec(this.cards.get(id)?.style.transform ?? '');
+        return t ? { x: Number(t[1]), y: Number(t[2]) } : undefined;
+    }
+
+    /** Beside the card, on whichever side doesn't cover other cards, or under it when there's no room. Never smaller than full size. */
     private placeBubble(bubble: HTMLElement, x: number, y: number, id: string) {
-        const w = 300;
-        const hgt = bubble.offsetHeight;
+        const scale = Math.max(1, 1 / this.zoom);
+        const w = 300 * scale;
+        const hgt = bubble.offsetHeight * scale;
+        const own = this.heightOf(this.cards.get(id)!);
+        const below = this.el.clientWidth < 300 + (CARD_W + 14) * this.zoom + 48;
+        bubble.classList.toggle('below', below);
+        if (below) {
+            bubble.classList.remove('left');
+            const bx = x + (CARD_W - w) / 2;
+            bubble.style.transform = `translate(${bx}px, ${y + own + 12}px) scale(${scale})`;
+            // The form matters more than the card, and the zoom buttons sit over the bottom of the page.
+            this.bringIn(id, bx, y + own + 12, w, hgt + 44 / this.zoom);
+            return;
+        }
         const rects = [...this.cards].filter(([other]) => other !== id).map(([, c]) => {
             const t = /translate\(([-\d.]+)px, ([-\d.]+)px\)/.exec(c.style.transform);
             return t ? { x: Number(t[1]), y: Number(t[2]), w: CARD_W, h: this.heightOf(c) } : undefined;
@@ -457,22 +475,24 @@ export class Canvas {
         const useLeft = hits(right) > 0 && hits(left) < hits(right);
         bubble.classList.toggle('left', useLeft);
         const bx = useLeft ? left : right;
-        bubble.style.transform = `translate(${bx}px, ${y}px)`;
-        // The first time a bubble shows up for a card, bring the card and the bubble into view.
-        if (this.lastBubble !== id) {
-            this.lastBubble = id;
-            this.ensureVisible(Math.min(x, bx), y, CARD_W + w + 14, Math.max(hgt, this.heightOf(this.cards.get(id)!)));
-        }
+        bubble.style.transform = `translate(${bx}px, ${y}px) scale(${scale})`;
+        this.bringIn(id, Math.min(x, bx), y, CARD_W + w + 14, Math.max(hgt, own));
+    }
+
+    /** The first time a bubble shows up for a card, brings the card and the bubble into view. */
+    private bringIn(id: string, x: number, y: number, w: number, h: number) {
+        if (this.lastBubble === id) return;
+        this.lastBubble = id;
+        this.ensureVisible(x, y, w, h);
     }
 
     private lastBubble: string | undefined;
 
-    /** Pans (and zooms out if it has to) so a region of the world is on screen. */
+    /** Pans so a region of the world is on screen. */
     private ensureVisible(x: number, y: number, w: number, hgt: number) {
         const vw = this.el.clientWidth;
         const vh = this.el.clientHeight;
         const margin = 24;
-        if (w * this.zoom > vw - margin * 2) this.zoom = Math.max(0.3, (vw - margin * 2) / w);
         const sx = x * this.zoom + this.tx;
         const sy = y * this.zoom + this.ty;
         const sw = w * this.zoom;
@@ -499,6 +519,9 @@ export class Canvas {
     reveal(id: string) {
         const card = this.cards.get(id);
         if (!card) return;
+        const bubble = this.bubbles.find(b => b.dataset.card === id);
+        const at = this.placeOf(id);
+        if (bubble && at) { this.lastBubble = undefined; this.placeBubble(bubble, at.x, at.y, id); return; }
         const t = /translate\(([-\d.]+)px, ([-\d.]+)px\)/.exec(card.style.transform);
         if (!t) return;
         const x = Number(t[1]) * this.zoom + this.tx;
@@ -516,8 +539,10 @@ export class Canvas {
         const vw = this.el.clientWidth || 800;
         const vh = this.el.clientHeight || 600;
         const scale = Math.min(1, (vw - 40) / this.size.w, initial ? 1 : (vh - 40) / this.size.h);
-        this.zoom = Math.max(0.3, scale);
-        this.tx = (vw - this.size.w * this.zoom) / 2;
+        // A design opens at a size you can read, from its first step, even when that leaves some of it off screen.
+        this.zoom = Math.max(initial ? 0.8 : 0.3, scale);
+        const start = initial && this.size.w * this.zoom > vw ? this.placeOf('start') : undefined;
+        this.tx = start ? vw / 2 - (start.x + CARD_W / 2) * this.zoom : (vw - this.size.w * this.zoom) / 2;
         this.ty = 24;
         this.apply(!initial);
     }
@@ -532,10 +557,17 @@ export class Canvas {
 
     resetZoom() { this.zoomBy(1 / this.zoom); }
 
+    /** The zoom the bubbles were last placed for. */
+    private placedAt = 1;
+
     private apply(animate = false) {
         this.world.classList.toggle('animate', animate);
         this.world.style.transform = `translate(${this.tx}px, ${this.ty}px) scale(${this.zoom})`;
         this.zoomLabel.textContent = `${Math.round(this.zoom * 100)}%`;
+        if (this.placedAt !== this.zoom) {
+            this.placedAt = this.zoom;
+            for (const b of this.bubbles) { const at = this.placeOf(b.dataset.card!); if (at) this.placeBubble(b, at.x, at.y, b.dataset.card!); }
+        }
         if (animate) setTimeout(() => this.world.classList.remove('animate'), 260);
     }
 

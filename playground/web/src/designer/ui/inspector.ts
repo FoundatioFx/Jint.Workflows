@@ -1,7 +1,7 @@
 // The settings panel for the selected block: a plain form, with help text, the data picker on
 // every value, and what's wrong with the block at the top.
 import { isIdentifier, type Catalog } from '../catalog';
-import { eventSample, languageOf, sampleFor, type Block, type Doc, type Param, type Shape, type Value } from '../model';
+import { eventSample, languageOf, sampleFor, setTimeoutMode, type Block, type Doc, type EventBlock, type Param, type Shape, type Value } from '../model';
 import { describeShape, pathsOf, shapeOfValue, type Variable } from '../scope';
 import type { Problem } from '../validate';
 import { BUILT_IN, itemFor } from './blocks';
@@ -19,6 +19,7 @@ export interface InspectorContext {
     remove(): void;
     duplicate(): void;
     readOnly: boolean;
+    notify?(message: string): void;
 }
 
 const section = (title: string, ...children: (Node | string | null | false | undefined)[]) =>
@@ -77,15 +78,18 @@ export function inspectBlock(block: Block, ctx: InspectorContext): HTMLElement {
                 return input;
             })(), 'Your app raises it by this name, e.g. when someone clicks Approve.', byField('event')));
             body.append(section('What the event carries',
-                field('Its data', shapeSelect(block.payload ?? { type: 'any' }, 'Event data type', s => { block.payload = s; c(true); }), block.payload?.type === 'object' ? undefined : 'A group of fields works well for forms, like approved and a note.'),
-                block.payload?.type === 'object' ? fieldsEditor(block.payload.fields, () => c()) : null,
+                field('Its data', shapeSelect(block.payload ?? { type: 'any' }, 'Event data type', s => { block.payload = s; delete block.payloadType; c(true); }), block.payload?.type === 'object' ? undefined : 'A group of fields works well for forms, like approved and a note.'),
+                block.payload?.type === 'object' ? fieldsEditor(block.payload.fields, () => { delete block.payloadType; c(); }) : null,
                 field('Save it as', nameInput(block.saveAs, 'Save it as', 'reply', v => { block.saveAs = v; c(); }), undefined, byField('saveAs'))));
             const limited = !!block.timeout;
+            const setMode = (after: Value | undefined, mode: EventBlock['onTimeoutMode']) => {
+                const left = setTimeoutMode(ctx.doc, block, after, mode);
+                c(true);
+                if (left) ctx.notify?.(`${left === 1 ? 'The step' : `The ${left} steps`} under “If nobody responds” won't run now. Undo, or “Take a different path”, brings ${left === 1 ? 'it' : 'them'} back.`);
+            };
             const toggle = h('input', { type: 'checkbox', checked: limited, 'aria-label': 'Stop waiting after a while' });
             toggle.addEventListener('change', () => {
-                block.timeout = toggle.checked ? { t: 'text', parts: ['3d'] } : undefined;
-                block.onTimeoutMode ??= 'branch';
-                c(true);
+                setMode(toggle.checked ? { t: 'text', parts: ['3d'] } : undefined, block.onTimeoutMode ?? 'branch');
             });
             const timeout = section('If nobody responds',
                 h('label', { class: 'check' }, toggle, h('span', null, 'Stop waiting after a while')));
@@ -95,7 +99,7 @@ export function inspectBlock(block: Block, ctx: InspectorContext): HTMLElement {
                     h('option', { value: 'branch', selected: (block.onTimeoutMode ?? 'branch') === 'branch' }, 'Take a different path'),
                     h('option', { value: 'value', selected: block.onTimeoutMode === 'value' }, 'Carry on with a default value'),
                     h('option', { value: 'fail', selected: block.onTimeoutMode === 'fail' }, 'Stop the run with an error'));
-                mode.addEventListener('change', () => { block.onTimeoutMode = mode.value as 'branch'; block.received ??= []; block.onTimeout ??= []; c(true); });
+                mode.addEventListener('change', () => setMode(block.timeout, mode.value as EventBlock['onTimeoutMode']));
                 timeout.append(field('Then', mode));
                 if (block.onTimeoutMode === 'value') timeout.append(field('Default value', valueInput({ value: block.timeoutValue, kind: 'any', label: 'Default value', env: ctx.env, onChange: v => { block.timeoutValue = v; c(); } }), undefined, byField('timeoutValue')));
             }
@@ -342,9 +346,9 @@ function paramEditor(p: Param, index: number, doc: Doc, ctx: Omit<InspectorConte
     name.addEventListener('input', () => { p.name = name.value.trim(); name.classList.toggle('bad', !isIdentifier(p.name)); c(); });
     const card = h('div', { class: 'param' },
         h('div', { class: 'field-row' }, name,
-            shapeSelect(p.shape, `Type of ${p.name}`, s => { p.shape = s; p.sample = sampleFor(s); c(true); }),
+            shapeSelect(p.shape, `Type of ${p.name}`, s => { p.shape = s; delete p.type; p.sample = sampleFor(s); c(true); }),
             h('button', { class: 'icon-button', type: 'button', title: 'Remove input', 'aria-label': `Remove ${p.name}`, onclick: () => { doc.params.splice(index, 1); c(true); } }, iconEl('x', 14))),
-        p.shape.type === 'object' ? fieldsEditor(p.shape.fields, () => { c(); }) : null,
+        p.shape.type === 'object' ? fieldsEditor(p.shape.fields, () => { delete p.type; c(); }) : null,
         p.shape.type === 'array' ? h('label', { class: 'list-of' }, 'List of ', shapeSelect(p.shape.of, 'Items', s => { (p.shape as { of: Shape }).of = s; c(true); })) : null,
         p.shape.type === 'array' && p.shape.of.type === 'object' ? fieldsEditor(p.shape.of.fields, () => c()) : null,
         h('div', { class: 'field' }, h('label', { class: 'field-label' }, 'Sample value for test runs'), sampleEditor(p.shape, p.sample, `Sample ${p.name}`, v => { p.sample = v; c(); })));

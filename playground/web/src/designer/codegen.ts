@@ -51,28 +51,23 @@ export function generate(doc: Doc, catalog: Catalog): Generated {
         w.line();
     }
 
-    const typeNames = new Map<string, string>();
+    const typeNames = ts ? interfaceNames(doc.params, typesIn(doc.prelude)) : new Map<string, string>();
     if (ts) {
         for (const p of doc.params) {
-            if (p.shape.type !== 'object') continue;
-            const name = interfaceName(p.name, typeNames);
-            typeNames.set(p.name, name);
-            w.line(`interface ${name} {`);
-            w.indent();
-            for (const f of p.shape.fields) w.line(`${propertyKey(f.name)}${f.optional ? '?' : ''}: ${tsType(f.shape)};`);
-            w.dedent();
-            w.line('}');
+            const name = typeNames.get(p.name);
+            if (!name || p.shape.type !== 'object') continue;
+            for (const line of interfaceCode(name, p.shape)) w.line(line);
             w.line();
         }
-    } else if (doc.params.some(p => p.shape.type !== 'any')) {
+    } else if (doc.params.some(p => p.shape.type !== 'any' || p.type)) {
         w.line('/**');
-        for (const p of doc.params) w.line(` * @param {${jsDocType(p.shape)}} ${p.defaultCode ? `[${p.name}=${p.defaultCode}]` : p.name}`);
+        for (const p of doc.params) w.line(` * @param {${p.type ?? jsDocType(p.shape)}} ${p.defaultCode ? `[${p.name}=${p.defaultCode}]` : p.optional ? `[${p.name}]` : p.name}`);
         w.line(' */');
     }
 
     const params = doc.params.map(p => paramCode(p, ts, typeNames)).join(', ');
     const mainStart = w.nextStart;
-    w.line(`async function main(${params}) {`);
+    w.line(`${doc.exported ? `${doc.exported} ` : ''}async function main(${params})${ts && doc.returns ? `: ${doc.returns}` : ''} {`);
     w.indent();
     emitList(doc.body, { w, fns, ts, decl, inLoop: false, inSwitch: false });
     w.dedent();
@@ -94,7 +89,8 @@ interface Ctx {
 function emitList(blocks: Block[], ctx: Ctx) {
     for (const block of blocks) {
         for (const hoisted of ctx.decl.hoistBefore.get(block.id) ?? []) {
-            ctx.w.line(ctx.ts ? `let ${hoisted.name}: ${tsType(hoisted.shape)} | undefined;` : `let ${hoisted.name};`);
+            if (hoisted.type && !ctx.ts) ctx.w.line(`/** @type {${hoisted.type}} */`);
+            ctx.w.line(ctx.ts ? `let ${hoisted.name}: ${hoisted.type ?? hoistedType(hoisted.shape)};` : `let ${hoisted.name};`);
         }
         if (block.note?.trim()) for (const line of block.note.trim().split('\n')) ctx.w.line(`// ${line}`.trimEnd());
         const start = ctx.w.nextStart;
@@ -105,12 +101,13 @@ function emitList(blocks: Block[], ctx: Ctx) {
     }
 }
 
-/** `const x = `, `let x = `, `x = ` or nothing, for a block that saves a value. */
-function assign(ctx: Ctx, blockId: string, name: string | undefined): string {
+/** `const x = `, `let x = `, `x = ` or nothing, for a block that saves a value. In JavaScript a type goes on a line above. */
+function assign(ctx: Ctx, blockId: string, name: string | undefined, type?: string): string {
     if (!name) return '';
     const how = ctx.decl.declareAt.get(`${blockId}:${name}`);
-    if (how) return `${how} ${name} = `;
-    return `${name} = `;
+    if (!how) return `${name} = `;
+    if (type && !ctx.ts) ctx.w.line(`/** @type {${type}} */`);
+    return `${how} ${name}${type && ctx.ts ? `: ${type}` : ''} = `;
 }
 
 function emitBlock(block: Block, ctx: Ctx) {
@@ -118,7 +115,7 @@ function emitBlock(block: Block, ctx: Ctx) {
     switch (block.kind) {
         case 'call': {
             const fn = ctx.fns.get(block.fn);
-            const prefix = `${assign(ctx, block.id, block.saveAs)}${fn?.async === false ? '' : 'await '}`;
+            const prefix = `${assign(ctx, block.id, block.saveAs, block.type)}${fn?.async === false ? '' : 'await '}`;
             w.line(`${prefix}${callCode(block.fn, fn, block.args, w.pad, w.pad.length + prefix.length)};`);
             break;
         }
@@ -126,17 +123,20 @@ function emitBlock(block: Block, ctx: Ctx) {
             w.line(`await sleep(${valueCode(block.duration)});`);
             break;
         case 'event': {
-            const typeArg = ctx.ts && block.payload ? `<${tsType(block.payload)}>` : '';
+            const typeArg = ctx.ts && (block.payloadType || block.payload) ? `<${block.payloadType ?? tsType(block.payload!)}>` : '';
             const args = [quote(block.event)];
             if (block.timeout) args.push(`{ timeout: ${valueCode(block.timeout)} }`);
             const call = `await waitForEvent${typeArg}(${args.join(', ')})`;
-            const jsDoc = !ctx.ts && block.payload && block.saveAs ? `/** @type {${jsDocType(block.payload)}} */` : '';
-            const typed = (line: string) => { if (jsDoc) w.line(jsDoc); w.line(line); };
+            const jsDoc = !ctx.ts && (block.payloadType || block.payload) && block.saveAs ? `/** @type {${block.payloadType ?? jsDocType(block.payload!)}} */` : '';
+            const typed = (line: (prefix: string) => string) => {
+                if (jsDoc) w.line(jsDoc);
+                w.line(line(assign(ctx, block.id, block.saveAs, ctx.ts ? block.type : undefined)));
+            };
             const mode = block.timeout ? block.onTimeoutMode ?? 'branch' : 'fail';
             if (mode === 'branch') {
                 w.line('try {');
                 w.indent();
-                typed(`${assign(ctx, block.id, block.saveAs)}${call};`);
+                typed(prefix => `${prefix}${call};`);
                 emitList(block.received ?? [], ctx);
                 w.dedent();
                 const error = timeoutErrorName(block);
@@ -148,9 +148,9 @@ function emitBlock(block: Block, ctx: Ctx) {
                 w.line('}');
             } else if (mode === 'value') {
                 const fallback = valueCode(block.timeoutValue ?? { t: 'null' });
-                typed(`${assign(ctx, block.id, block.saveAs)}${call}.catch(() => ${fallback.startsWith('{') ? `(${fallback})` : fallback});`);
+                typed(prefix => `${prefix}${call}.catch(() => ${fallback.startsWith('{') ? `(${fallback})` : fallback});`);
             } else {
-                typed(`${assign(ctx, block.id, block.saveAs)}${call};`);
+                typed(prefix => `${prefix}${call};`);
             }
             break;
         }
@@ -272,14 +272,14 @@ function emitBlock(block: Block, ctx: Ctx) {
             w.indent();
             emitList(block.body, ctx);
             w.dedent();
-            w.line(`} catch (${block.errorName}) {`);
+            w.line(`} catch (${block.errorName}${ctx.ts && block.errorType ? `: ${block.errorType}` : ''}) {`);
             w.indent();
             emitList(block.handler, ctx);
             w.dedent();
             w.line('}');
             break;
         case 'set':
-            { const prefix = assign(ctx, block.id, block.name); w.line(`${prefix}${valueCode(block.value, w.pad, w.pad.length + prefix.length)};`); }
+            { const prefix = assign(ctx, block.id, block.name, block.type); w.line(`${prefix}${valueCode(block.value, w.pad, w.pad.length + prefix.length)};`); }
             break;
         case 'log':
             // `console.log(a, b)` keeps its arguments as one piece of code.
@@ -447,7 +447,7 @@ export function tsType(shape: Shape): string {
     }
 }
 
-function jsDocType(shape: Shape): string {
+export function jsDocType(shape: Shape): string {
     switch (shape.type) {
         case 'object': return shape.fields.length ? `{ ${shape.fields.map(f => `${propertyKey(f.name)}${f.optional ? '?' : ''}: ${jsDocType(f.shape)}`).join(', ')} }` : 'object';
         case 'array': return `${jsDocType(shape.of).includes(' ') ? `Array<${jsDocType(shape.of)}>` : jsDocType(shape.of) + '[]'}`;
@@ -456,15 +456,34 @@ function jsDocType(shape: Shape): string {
     }
 }
 
-function interfaceName(param: string, taken: Map<string, string>) {
-    let name = param.charAt(0).toUpperCase() + param.slice(1);
-    if (name === param || [...taken.values()].includes(name)) name += 'Input';
-    return name;
+/** The type of a value declared above the branch or loop that sets it. */
+export const hoistedType = (shape: Shape) => `${tsType(shape)} | undefined`;
+
+/** The types setup code declares. */
+export const typesIn = (code: string | undefined) => new Set([...(code ?? '').matchAll(/\b(?:interface|type|class|enum)\s+([A-Za-z_$][\w$]*)/g)].map(m => m[1]));
+
+/** The names of the interfaces written for inputs that are objects. */
+export function interfaceNames(params: Param[], taken: Set<string>): Map<string, string> {
+    const names = new Map<string, string>();
+    const used = new Set(taken);
+    for (const p of params) {
+        if (p.shape.type !== 'object' || p.type) continue;
+        let name = p.name.charAt(0).toUpperCase() + p.name.slice(1);
+        if (name === p.name || used.has(name)) name += 'Input';
+        for (let i = 2; used.has(name); i++) name = `${name.replace(/\d+$/, '')}${i}`;
+        used.add(name);
+        names.set(p.name, name);
+    }
+    return names;
+}
+
+export function interfaceCode(name: string, shape: Extract<Shape, { type: 'object' }>): string[] {
+    return [`interface ${name} {`, ...shape.fields.map(f => `    ${propertyKey(f.name)}${f.optional ? '?' : ''}: ${tsType(f.shape)};`), '}'];
 }
 
 function paramCode(p: Param, ts: boolean, typeNames: Map<string, string>): string {
-    const type = ts ? `: ${typeNames.get(p.name) ?? tsType(p.shape)}` : '';
-    return `${p.name}${type}${p.defaultCode ? ` = ${p.defaultCode}` : ''}`;
+    const type = ts ? `: ${p.type ?? typeNames.get(p.name) ?? tsType(p.shape)}` : '';
+    return `${p.name}${ts && p.optional && !p.defaultCode ? '?' : ''}${type}${p.defaultCode ? ` = ${p.defaultCode}` : ''}`;
 }
 
 // ---- Declarations ----
@@ -476,7 +495,7 @@ function paramCode(p: Param, ts: boolean, typeNames: Map<string, string>): strin
 interface DeclarationPlan {
     /** `blockId:name` -> how the block declares it. Missing means plain assignment. */
     declareAt: Map<string, 'const' | 'let'>;
-    hoistBefore: Map<string, { name: string; shape: Shape }[]>;
+    hoistBefore: Map<string, { name: string; shape: Shape; type?: string }[]>;
 }
 
 type Path = { list: Block[]; index: number }[];
@@ -493,7 +512,7 @@ export function planDeclarations(doc: Doc): DeclarationPlan {
         for (const name of declaredNames(b.code)) fixed.add(name);
         for (const name of assignedNames(b.code)) inCode.add(name);
     });
-    type Use = { path: Path; write: boolean; read: boolean; blockId: string; inner?: boolean; shape?: Shape };
+    type Use = { path: Path; write: boolean; read: boolean; blockId: string; inner?: boolean; shape?: Shape; type?: string };
     const uses = new Map<string, Use[]>();
     const add = (name: string, use: Use) => {
         if (fixed.has(name)) return;
@@ -512,7 +531,7 @@ export function planDeclarations(doc: Doc): DeclarationPlan {
             if (block.kind === 'code') for (const name of assignedNames(block.code)) if (!loopVars.has(name) && !reads.has(name)) add(name, { path: here, write: false, read: true, blockId: block.id });
             if (written && !loopVars.has(written.name)) {
                 const inner = block.kind === 'event' && (block.onTimeoutMode ?? 'branch') === 'branch' && !!block.timeout;
-                add(written.name, { path: here, write: true, read: reads.has(written.name), blockId: block.id, inner, shape: shapeOfWrite(block) });
+                add(written.name, { path: here, write: true, read: reads.has(written.name), blockId: block.id, inner, shape: shapeOfWrite(block), type: written.type });
             }
             if (block.kind === 'parallel' && isSimpleParallel(block)) {
                 // const [a, b] = await Promise.all([f(), g()]) saves at the parallel block itself.
@@ -567,16 +586,16 @@ export function planDeclarations(doc: Doc): DeclarationPlan {
         }
         const anchor = list[0].path[level].list[firstIndex].id;
         const hoisted = plan.hoistBefore.get(anchor) ?? [];
-        hoisted.push({ name, shape: writes.find(w => w.shape)?.shape ?? { type: 'any' } });
+        hoisted.push({ name, shape: writes.find(w => w.shape)?.shape ?? { type: 'any' }, type: writes.find(w => w.type)?.type });
         plan.hoistBefore.set(anchor, hoisted);
     }
     return plan;
 }
 
 /** The name a block saves to. */
-export function writeOf(block: Block): { name: string } | undefined {
-    if ((block.kind === 'call' || block.kind === 'event') && block.saveAs) return { name: block.saveAs };
-    if (block.kind === 'set' && block.name) return { name: block.name };
+export function writeOf(block: Block): { name: string; type?: string } | undefined {
+    if ((block.kind === 'call' || block.kind === 'event') && block.saveAs) return { name: block.saveAs, type: block.type };
+    if (block.kind === 'set' && block.name) return { name: block.name, type: block.type };
     return undefined;
 }
 

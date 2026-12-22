@@ -217,6 +217,7 @@ export class ScriptDesigner {
 
     /** Records an edit for undo, then redraws. */
     private edit(change: () => void, key = 'edit', structural = true) {
+        if (this.readOnlyMode) { this.options.notify?.('Fix the code first, or discard your changes to it.'); return; }
         this.flush();
         this.snapshot(key);
         change();
@@ -472,7 +473,7 @@ export class ScriptDesigner {
         if (!block) { this.side.replaceChildren(this.overview()); return; }
         this.side.replaceChildren(inspectBlock(block, {
             doc: this.doc, catalog: this.options.catalog, env: this.env(), problems: this.problemMap.get(id) ?? [], changed, readOnly,
-            remove: () => this.remove(id), duplicate: () => this.duplicate(id),
+            remove: () => this.remove(id), duplicate: () => this.duplicate(id), notify: m => this.options.notify?.(m),
         }));
     }
 

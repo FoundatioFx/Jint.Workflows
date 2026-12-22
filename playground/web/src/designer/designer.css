@@ -194,10 +194,11 @@ button.mode-badge:disabled { cursor: default; opacity: .8; }
 .run-mode .card.replayed .card-status.done::before { content: '↺'; font-weight: 400; opacity: .8; }
 @keyframes pulse { 50% { box-shadow: 0 0 0 9px color-mix(in srgb, var(--run) 8%, transparent), var(--shadow-lg); } }
 @keyframes spin { to { transform: rotate(360deg); } }
-.run-bubble { position: absolute; left: 0; top: 0; width: 300px; z-index: 5; cursor: default; }
+.run-bubble { position: absolute; left: 0; top: 0; width: 300px; transform-origin: 0 0; z-index: 5; cursor: default; }
 .bubble { background: var(--panel); border: 1px solid var(--border-strong); border-radius: 12px; padding: 12px 14px; box-shadow: var(--shadow-lg); position: relative; }
 .bubble::before { content: ''; position: absolute; left: -7px; top: 18px; width: 12px; height: 12px; background: inherit; border-left: 1px solid var(--border-strong); border-bottom: 1px solid var(--border-strong); transform: rotate(45deg); }
-.run-bubble.left .bubble::before { left: auto; right: -7px; transform: rotate(-135deg); }
+.run-bubble.below::before, .run-bubble.below .bubble::before { display: none; }
+.run-bubble.left::before, .run-bubble.left .bubble::before { left: auto; right: -7px; transform: rotate(-135deg); }
 .bubble.waiting { border-color: var(--wait); }
 .bubble.waiting::before { border-color: var(--wait); }
 .bubble.failed { border-color: var(--fail); background: var(--fail-soft); }
