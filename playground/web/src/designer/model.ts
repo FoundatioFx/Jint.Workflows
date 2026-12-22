@@ -254,7 +254,11 @@ export interface Doc {
     returns?: string;
     /** Sample event payloads (JSON text) for test runs, by event name. */
     samples?: Record<string, string>;
+    /** How far steps were dragged from where they'd be arranged, by block id (`start` for the first card). Steps inside one move with it. */
+    layout?: Record<string, Offset>;
 }
+
+export interface Offset { x: number; y: number }
 
 // ---- Helpers ----
 
@@ -332,6 +336,52 @@ export function locate(blocks: Block[], id: string): { list: Block[]; index: num
     }
     return undefined;
 }
+
+/** Moves a step to an offset from its arranged place. No offset puts it back. */
+export function placeAt(doc: Doc, id: string, offset?: Offset) {
+    const layout = { ...doc.layout };
+    if (offset && (offset.x || offset.y)) layout[id] = { x: Math.round(offset.x), y: Math.round(offset.y) };
+    else delete layout[id];
+    if (Object.keys(layout).length) doc.layout = layout; else delete doc.layout;
+}
+
+/** Puts a step that was just added or moved in the flow by the one before it (or after it), wherever that was dragged. */
+export function placeByNeighbor(doc: Doc, list: Block[], index: number) {
+    const neighbor = list[index - 1] ?? list[index + 1];
+    placeAt(doc, list[index].id, neighbor && doc.layout?.[neighbor.id]);
+}
+
+/** Forgets where steps that are gone were. */
+export function pruneLayout(doc: Doc) {
+    if (!doc.layout) return;
+    const ids = new Set(['start']);
+    walk(doc.body, b => ids.add(b.id));
+    for (const id of Object.keys(doc.layout)) if (!ids.has(id)) placeAt(doc, id);
+}
+
+/** Keeps steps where they were dragged when the design is read again from its code, which gives every step a new id. */
+export function carryLayout(from: Doc, to: Doc) {
+    if (!from.layout) return;
+    const layout = from.layout;
+    if (layout.start) placeAt(to, 'start', layout.start);
+    const key = (b: Block) => b.kind === 'call' ? `call:${b.fn}` : b.kind;
+    const match = (a: Block[], b: Block[]) => {
+        // The longest run of steps both have, in order: what's left was added or removed.
+        const best = Array.from({ length: a.length + 1 }, () => new Array<number>(b.length + 1).fill(0));
+        for (let i = a.length - 1; i >= 0; i--) for (let j = b.length - 1; j >= 0; j--) best[i][j] = key(a[i]) === key(b[j]) ? best[i + 1][j + 1] + 1 : Math.max(best[i + 1][j], best[i][j + 1]);
+        for (let i = 0, j = 0; i < a.length && j < b.length;) {
+            if (key(a[i]) !== key(b[j])) { if (best[i + 1][j] >= best[i][j + 1]) i++; else j++; continue; }
+            if (layout[a[i].id]) placeAt(to, b[j].id, layout[a[i].id]);
+            const lists = childLists(b[j]);
+            childLists(a[i]).forEach((l, k) => { if (lists[k]) match(l.blocks, lists[k].blocks); });
+            i++; j++;
+        }
+    };
+    match(from.body, to.body);
+}
+
+/** Whether two versions of a design differ only in where steps were dragged, so their code is the same. */
+export const sameFlow = (a: Doc, b: Doc) => JSON.stringify({ ...a, layout: undefined }) === JSON.stringify({ ...b, layout: undefined });
 
 /** A deep copy with fresh ids, for duplicate and paste. */
 export function cloneBlock<T extends Block>(block: T): T {

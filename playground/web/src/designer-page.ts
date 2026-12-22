@@ -10,7 +10,7 @@ import workflowTypes from './workflow.d.ts?raw';
 import './designer/designer.css';
 import { playgroundCatalog } from './designer/catalog';
 import { generate, type BlockRange } from './designer/codegen';
-import { describeDuration, emptyDoc, eventSample, findBlock, languageOf, walk, type Block, type Doc, type Language, type Mode, type Shape } from './designer/model';
+import { carryLayout, describeDuration, emptyDoc, eventSample, findBlock, languageOf, walk, type Block, type Doc, type Language, type Mode, type Shape } from './designer/model';
 import { parseCode, ParseError } from './designer/parse';
 import { RunSession, type CompiledScript } from './designer/run-session';
 import { StripError, stripTypes } from './designer/strip-types';
@@ -123,6 +123,7 @@ const designer = new ScriptDesigner({
     catalog,
     doc,
     onChange: d => { doc = d; afterEdit(); },
+    onArrange: d => { doc = d; if (toastAction) toastEl.hidden = true; save(); updateHeader(); },
     onSelect: id => highlightCode(id),
     runPanel: id => runPanel(id),
     runBubble: id => runBubble(id),
@@ -210,6 +211,7 @@ const codeEdited = debounce(() => {
         const parsed = parseCode(text, { mode: doc.mode, language: languageOf(doc) }, catalog, doc);
         setCodeError(undefined);
         parsed.doc.name = doc.name;
+        carryLayout(doc, parsed.doc);
         doc = parsed.doc;
         current = { code: text, ranges: parsed.ranges, mainStart: parsed.mainStart };
         codeSource = 'code';

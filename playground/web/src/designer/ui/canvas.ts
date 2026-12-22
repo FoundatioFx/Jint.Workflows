@@ -1,8 +1,8 @@
 // Lays the flow out top to bottom and draws it: cards, the lines between them, branch columns,
-// loop frames and the "+" slots. The layout is computed from the tree, so nobody ever drags a
-// card into position or untangles lines.
+// loop frames and the "+" slots. The layout is computed from the tree. A card can be dragged somewhere
+// else; the design keeps how far, and the lines and frames follow it.
 import type { Catalog } from '../catalog';
-import { alwaysEnds, childLists, countInside, ends, type Block, type Doc } from '../model';
+import { alwaysEnds, childLists, countInside, ends, type Block, type Doc, type Offset } from '../model';
 import type { RunView } from '../trace';
 import type { Problem } from '../validate';
 import { itemFor, summarize, type Phrase } from './blocks';
@@ -28,7 +28,11 @@ export interface CanvasHost {
     select(id: string | undefined): void;
     insertAt(slot: Slot, anchor: DOMRect): void;
     drop(slot: Slot, data: DataTransfer): void;
-    canDrop(slot: Slot): boolean;
+    /** Whether dropping a step on this slot moves it somewhere else in the flow. */
+    canMove(id: string, slot: Slot): boolean;
+    moveTo(id: string, slot: Slot): void;
+    /** A card was dragged to this offset from its arranged place. */
+    place(id: string, offset: Offset): void;
     cardMenu(id: string, anchor: HTMLElement): void;
     addBranch(id: string): void;
     toggleCollapse(id: string): void;
@@ -43,8 +47,12 @@ interface Item {
     h: number;
     cx: number;
     ends: boolean;
-    place(x: number, y: number): void;
+    /** `from`: where the line into a list starts, when that isn't the top of it. */
+    place(x: number, y: number, from?: Point): void;
 }
+
+type Point = [number, number];
+interface Rect { x: number; y: number; w: number; h: number }
 
 interface Edge { d: string; taken: () => boolean; kind?: 'loop' | 'dim' }
 interface Label { text: string; x: number; y: number; taken: () => boolean; empty?: boolean }
@@ -58,11 +66,18 @@ export class Canvas {
     private labels: (Label & { node: HTMLElement })[] = [];
     private slots: { slot: Slot; node: HTMLElement }[] = [];
     private bubbles: HTMLElement[] = [];
+    private bubbleRects = new Map<string, Rect>();
     private tx = 0;
     private ty = 24;
     private zoom = 1;
     private placed = false;
-    private size = { w: 0, h: 0 };
+    private size: Rect = { x: 0, y: 0, w: 0, h: 0 };
+    /** What the layout adds around the cards: loop frames, bars, buttons. */
+    private decor: HTMLElement[] = [];
+    /** Where cards and loop frames are. */
+    private rects = new Map<string, Rect>();
+    private moving: { id: string; offset: Offset; slot?: { slot: Slot; node: HTMLElement } } | undefined;
+    private cancelMove: (() => void) | undefined;
     private dragging = false;
     readonly zoomLabel = h('span', { class: 'zoom-label' }, '100%');
 
@@ -81,7 +96,7 @@ export class Canvas {
         this.el.addEventListener('drop', () => this.endDrag());
         document.addEventListener('dragend', () => this.endDrag());
         // Cards have no height until the canvas is on the page, so a design drawn before then is drawn again. This runs before the browser paints.
-        new ResizeObserver(() => { if (this.unmeasured && this.el.offsetHeight) { this.render(); this.fit(true); } }).observe(this.el);
+        new ResizeObserver(() => { if (this.unmeasured && this.el.offsetHeight) { this.render(); this.fit(true); } else if (this.placed) this.apply(); }).observe(this.el);
     }
 
     /** Drawn while the canvas wasn't on the page, so no card had a height. */
@@ -96,16 +111,13 @@ export class Canvas {
     // ---- Rendering ----
 
     render() {
+        this.cancelMove?.();
         const doc = this.host.doc();
         // Drawing replaces every card; keep the keyboard on the one that had it.
         const focused = (document.activeElement as HTMLElement | null)?.closest?.('.card') as HTMLElement | null;
         const refocus = focused && this.world.contains(focused) ? focused.dataset.id : undefined;
         this.world.replaceChildren(this.lines);
-        this.lines.replaceChildren();
         this.cards.clear();
-        this.edges = [];
-        this.labels = [];
-        this.slots = [];
         this.bubbles = [];
         const readOnly = this.host.readOnly();
         this.el.classList.toggle('read-only', readOnly);
@@ -124,25 +136,50 @@ export class Canvas {
         for (const card of this.cards.values()) heights.set(card, card.offsetHeight);
         this.measured = heights;
         this.unmeasured = !this.el.offsetHeight;
+        this.arrange();
+
+        if (!this.placed) { this.placed = true; requestAnimationFrame(() => this.fit(true)); }
+        else this.apply();
+        this.updateSelection();
+        if (refocus) (this.cards.get(refocus) ?? this.el).focus({ preventScroll: true });
+    }
+
+    /** Puts the cards in place and draws everything between them. */
+    private arrange() {
+        const doc = this.host.doc();
+        const readOnly = this.host.readOnly();
+        for (const node of [...this.decor, ...this.labels.map(l => l.node), ...this.slots.map(s => s.node)]) node.remove();
+        this.lines.replaceChildren();
+        this.edges = [];
+        this.labels = [];
+        this.slots = [];
+        this.decor = [];
+        this.rects.clear();
+        const start = this.cards.get('start')!;
         const layoutRoot = this.layoutList(doc.body, () => this.host.runPhase() === 'completed', 'root');
         const end = h('div', { class: 'end-pill' }, 'End');
-        if (!layoutRoot.ends) this.world.append(end);
+        if (!layoutRoot.ends) this.decorate(end);
 
-        const startH = heights.get(start)!;
+        const startH = this.heightOf(start);
         const width = Math.max(CARD_W, layoutRoot.w) + 160;
         const cx = width / 2;
-        start.style.transform = `translate(${cx - CARD_W / 2}px, 0px)`;
-        layoutRoot.place(cx - layoutRoot.cx, startH);
+        const startAt = this.offsetOf('start');
+        this.putCard('start', cx - CARD_W / 2 + startAt.x, startAt.y);
+        layoutRoot.place(cx - layoutRoot.cx, startH, [cx + startAt.x, startH + startAt.y]);
         let height = startH + layoutRoot.h;
         if (!layoutRoot.ends) {
-            end.style.transform = `translate(${cx - 32}px, ${height}px)`;
+            // The end stays under the last step.
+            const last = doc.body.length ? this.offsetOf(doc.body[doc.body.length - 1].id) : startAt;
+            end.style.transform = `translate(${cx - 32 + last.x}px, ${height + last.y}px)`;
+            this.rects.set('end', { x: cx - 32 + last.x, y: height + last.y, w: 64, h: 40 });
             height += 40;
         }
-        this.size = { w: width, h: height + 80 };
+        // Cards dragged outside the arranged diagram make it bigger.
+        this.size = union([{ x: 0, y: 0, w: width, h: height + 80 }, ...[...this.rects.values()].map(r => ({ x: r.x - 24, y: r.y, w: r.w + 48, h: r.h + 24 }))]);
         this.world.style.width = `${width}px`;
-        this.world.style.height = `${this.size.h}px`;
+        this.world.style.height = `${height + 80}px`;
         this.lines.setAttribute('width', String(width));
-        this.lines.setAttribute('height', String(this.size.h));
+        this.lines.setAttribute('height', String(height + 80));
         for (const e of this.edges) {
             const path = svg('path', { d: e.d, class: `edge ${e.kind ?? ''}` });
             if (e.kind === 'loop') path.setAttribute('marker-end', 'url(#loop-arrow)');
@@ -157,11 +194,18 @@ export class Canvas {
         for (const l of this.labels) this.world.append(l.node);
         if (!readOnly) for (const s of this.slots) this.world.append(s.node);
 
-        if (!this.placed) { this.placed = true; requestAnimationFrame(() => this.fit(true)); }
-        else this.apply();
         this.paint();
-        this.updateSelection();
-        if (refocus) (this.cards.get(refocus) ?? this.el).focus({ preventScroll: true });
+    }
+
+    private decorate(node: HTMLElement) { this.decor.push(node); this.world.append(node); }
+
+    /** How far a card was dragged from its arranged place. */
+    private offsetOf(id: string): Offset { return (this.moving?.id === id ? this.moving.offset : this.host.doc().layout?.[id]) ?? { x: 0, y: 0 }; }
+
+    private putCard(id: string, x: number, y: number) {
+        const card = this.cards.get(id)!;
+        card.style.transform = `translate(${x}px, ${y}px)`;
+        this.rects.set(id, { x, y, w: CARD_W, h: this.heightOf(card) });
     }
 
     private measured = new Map<HTMLElement, number>();
@@ -195,7 +239,7 @@ export class Canvas {
         const num = this.host.numbers().get(block.id);
         const card = h('div', {
             class: `card kind-${block.kind} ${this.host.selected() === block.id ? 'selected' : ''} ${errors.length ? 'has-error' : problems.length ? 'has-warning' : ''}`,
-            dataset: { id: block.id, label: `${num ? `Step ${num}: ` : ''}${title}${errors.length ? ', needs attention' : ''}` }, tabindex: 0, role: 'group', draggable: !readOnly, style: `--accent: ${color}; width: ${CARD_W}px`,
+            dataset: { id: block.id, label: `${num ? `Step ${num}: ` : ''}${title}${errors.length ? ', needs attention' : ''}` }, tabindex: 0, role: 'group', style: `--accent: ${color}; width: ${CARD_W}px`,
         },
             h('div', { class: 'card-head' },
                 h('span', { class: 'card-icon', title: label }, iconEl(icon, 15)),
@@ -212,12 +256,6 @@ export class Canvas {
             block.note ? h('div', { class: 'card-note' }, block.note) : null);
         card.addEventListener('click', e => { e.stopPropagation(); this.host.select(block.id); });
         card.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target === card) this.host.select(block.id); });
-        card.addEventListener('dragstart', e => {
-            e.dataTransfer!.setData('application/x-designer-move', block.id);
-            e.dataTransfer!.effectAllowed = 'move';
-            card.classList.add('drag-source');
-        });
-        card.addEventListener('dragend', () => card.classList.remove('drag-source'));
         this.cards.set(block.id, card);
         this.world.append(card);
         return card;
@@ -239,28 +277,36 @@ export class Canvas {
         const listEnds = items.some(i => i.ends);
         return {
             w, h: height, cx, ends: listEnds,
-            place: (x, y) => {
+            place: (x, y, from = [x + cx, y]) => {
                 let cy = y;
                 let broken = false;
+                // The line into the next step starts where the last one ended up.
+                let exit = from;
                 items.forEach((item, i) => {
                     const target = list[i].id;
-                    if (!broken) this.edges.push({ d: `M ${x + cx} ${cy} V ${cy + GAP}`, taken: () => this.visited(target) });
-                    this.slot({ list, index: i }, x + cx, cy + GAP / 2, `${key}:${i}`);
-                    item.place(x + cx - item.cx, cy + GAP);
+                    const off = this.offsetOf(target);
+                    const line = connect(exit, [x + cx + off.x, cy + GAP + off.y]);
+                    if (!broken) this.edges.push({ d: line.d, taken: () => this.visited(target) });
+                    this.slot({ list, index: i }, ...line.mid, `${key}:${i}`);
+                    // What's inside a step moves with it.
+                    item.place(x + cx - item.cx + off.x, cy + GAP + off.y);
                     cy += GAP + item.h;
+                    exit = [x + cx + off.x, cy + off.y];
                     if (item.ends) broken = true;
                 });
                 if (hint) {
                     const button = h('button', { class: 'first-step', style: `transform: translate(${x + cx - CARD_W / 2}px, ${y + GAP}px); width: ${CARD_W}px` },
                         iconEl('plus', 18), h('span', null, h('strong', null, 'Add your first step'), h('span', { class: 'muted' }, 'or drag one in from the left')));
                     button.addEventListener('click', e => { e.stopPropagation(); this.host.insertAt({ list, index: 0 }, button.getBoundingClientRect()); });
-                    this.world.append(button);
-                    this.edges.push({ d: `M ${x + cx} ${y} V ${y + GAP}`, taken: () => false });
-                    this.edges.push({ d: `M ${x + cx} ${y + GAP + 64} V ${y + height}`, taken: pastEnd });
+                    this.decorate(button);
+                    this.edges.push({ d: connect(from, [x + cx, y + GAP]).d, taken: () => false });
+                    this.edges.push({ d: connect([x + cx, y + GAP + 64], [x + cx + (from[0] - x - cx), y + height + (from[1] - y)]).d, taken: pastEnd });
                     return;
                 }
-                if (!broken) this.edges.push({ d: `M ${x + cx} ${cy} V ${y + height}`, taken: pastEnd });
-                this.slot({ list, index: items.length }, x + cx, empty ? y + height / 2 : cy + GAP / 2, `${key}:${items.length}`);
+                // The end of the whole flow follows its last step; a branch or loop still ends where it did.
+                const line = connect(exit, key === 'root' ? [exit[0], exit[1] + y + height - cy] : [x + cx, y + height]);
+                if (!broken) this.edges.push({ d: line.d, taken: pastEnd });
+                this.slot({ list, index: items.length }, ...(broken ? [exit[0], exit[1] + GAP / 2] as Point : line.mid), `${key}:${items.length}`);
             },
         };
     }
@@ -280,7 +326,7 @@ export class Canvas {
             return {
                 w: CARD_W, h: this.heightOf(card), cx: CARD_W / 2,
                 ends: blockEnds || (collapsed && lists.length > 0 && block.kind !== 'parallel' && lists.every(l => alwaysEnds(l.blocks))),
-                place: (x, y) => { card.style.transform = `translate(${x}px, ${y}px)`; },
+                place: (x, y) => this.putCard(block.id, x, y),
             };
         }
         if (block.kind === 'forEach' || block.kind === 'repeat' || block.kind === 'while') return this.layoutLoop(block, card, lists[0].blocks, pastEnd);
@@ -297,21 +343,32 @@ export class Canvas {
         return {
             w, h: hgt, cx, ends: false,
             place: (x, y) => {
-                card.style.transform = `translate(${x + cx - CARD_W / 2}px, ${y}px)`;
-                const fx = x + cx - inner.w / 2 - FRAME_PAD - 14;
-                const fw = inner.w + FRAME_PAD * 2 + 28;
-                const fy = y + cardH + 9;
-                const frame = h('div', { class: 'loop-frame', style: `transform: translate(${fx}px, ${fy}px); width: ${fw}px; height: ${inner.h + FRAME_PAD + 4}px` },
-                    h('span', { class: 'loop-label' }, block.kind === 'forEach' ? 'each item' : block.kind === 'repeat' ? 'each round' : 'while true'));
-                this.world.prepend(frame);
+                this.putCard(block.id, x + cx - CARD_W / 2, y);
                 this.edges.push({ d: `M ${x + cx} ${y + cardH} V ${y + top}`, taken: () => this.visited(block.id) && (body.length ? this.visited(body[0].id) : true) });
                 inner.place(x + cx - inner.cx, y + top);
                 const bottom = y + top + inner.h;
-                const lx = fx + 14;
+                // The frame stretches around steps dragged out of it.
+                const inside = this.rectsIn(body).map(r => ({ x: r.x - FRAME_PAD - 28, y: r.y - FRAME_PAD, w: r.w + FRAME_PAD * 2 + 42, h: r.h + FRAME_PAD * 2 }));
+                const f = union([{ x: x + cx - inner.w / 2 - FRAME_PAD - 14, y: y + cardH + 9, w: inner.w + FRAME_PAD * 2 + 28, h: inner.h + FRAME_PAD + 4 }, ...(this.anyMoved(body) ? inside : [])]);
+                this.rects.set(`${block.id}:frame`, f);
+                const frame = h('div', { class: 'loop-frame', style: `transform: translate(${f.x}px, ${f.y}px); width: ${f.w}px; height: ${f.h}px` },
+                    h('span', { class: 'loop-label' }, block.kind === 'forEach' ? 'each item' : block.kind === 'repeat' ? 'each round' : 'while true'));
+                this.decor.push(frame);
+                this.world.prepend(frame);
+                const lx = f.x + 14;
                 this.edges.push({ d: rounded([[x + cx, bottom - GAP / 2 + 6], [x + cx, bottom - 6], [lx, bottom - 6], [lx, y + top + 6], [x + cx - 6, y + top + 6]]), kind: 'loop', taken: () => (this.loopRounds(block) > 1) });
                 this.edges.push({ d: `M ${x + cx} ${bottom} V ${y + hgt}`, taken: pastEnd });
             },
         };
+    }
+
+    private anyMoved(blocks: Block[]): boolean {
+        return blocks.some(b => { const o = this.offsetOf(b.id); return o.x !== 0 || o.y !== 0 || childLists(b).some(l => this.anyMoved(l.blocks)); });
+    }
+
+    /** Where the steps in a list are, with everything inside them. */
+    private rectsIn(blocks: Block[]): Rect[] {
+        return blocks.flatMap(b => [this.rects.get(b.id), this.rects.get(`${b.id}:frame`), ...childLists(b).flatMap(l => this.rectsIn(l.blocks))]).filter(r => !!r);
     }
 
     private blockById(id: string): Block | undefined {
@@ -349,7 +406,7 @@ export class Canvas {
         return {
             w, h: hgt, cx, ends: allEnd,
             place: (x, y) => {
-                card.style.transform = `translate(${x + cx - CARD_W / 2}px, ${y}px)`;
+                this.putCard(block.id, x + cx - CARD_W / 2, y);
                 let bx = x + (w - totalW) / 2;
                 branches.forEach(({ l, item }, k) => {
                     const bcx = bx + item.cx;
@@ -362,12 +419,12 @@ export class Canvas {
                 });
                 if (parallel) {
                     const bar = h('div', { class: 'join-bar', style: `transform: translate(${x + (w - totalW) / 2 + branches[0].item.cx - 6}px, ${y + joinY - 4}px); width: ${totalW - branches[0].item.cx - branches[branches.length - 1].item.w + branches[branches.length - 1].item.cx + 12}px` }, h('span', null, 'wait for all'));
-                    this.world.append(bar);
+                    this.decorate(bar);
                 }
                 if (!allEnd || parallel) this.edges.push({ d: `M ${x + cx} ${y + joinY} V ${y + hgt}`, taken: pastEnd });
                 if ((parallel || block.kind === 'switch') && !this.host.readOnly()) {
                     const add = h('button', { class: 'add-branch', title: parallel ? 'Add a branch' : 'Add a path', style: `transform: translate(${bx - HGAP + 12}px, ${y + labelY - 2}px)`, onclick: (e: Event) => { e.stopPropagation(); this.host.addBranch(block.id); } }, parallel ? '+ branch' : '+ path');
-                    this.world.append(add);
+                    this.decorate(add);
                 }
             },
         };
@@ -387,9 +444,8 @@ export class Canvas {
         const node = h('button', { class: 'slot', title: 'Add a step here', 'aria-label': this.slotLabel(slot, key), dataset: { slot: key }, style: `transform: translate(${x - 12}px, ${y - 12}px)` }, '+');
         node.addEventListener('click', e => { e.stopPropagation(); this.host.insertAt(slot, node.getBoundingClientRect()); });
         node.addEventListener('dragover', e => {
-            if (!this.host.canDrop(slot)) return;
             e.preventDefault();
-            e.dataTransfer!.dropEffect = e.dataTransfer!.types.includes('application/x-designer-move') ? 'move' : 'copy';
+            e.dataTransfer!.dropEffect = 'copy';
             node.classList.add('drop-target');
         });
         node.addEventListener('dragleave', () => node.classList.remove('drop-target'));
@@ -407,6 +463,7 @@ export class Canvas {
         this.el.dataset.phase = phase;
         for (const b of this.bubbles) b.remove();
         this.bubbles = [];
+        this.bubbleRects.clear();
         if (!view) this.lastBubble = undefined;
         for (const [id, card] of this.cards) {
             const run = view?.blocks.get(id);
@@ -467,6 +524,7 @@ export class Canvas {
             bubble.classList.remove('left');
             const bx = x + (CARD_W - w) / 2;
             bubble.style.transform = `translate(${bx}px, ${y + own + 12}px) scale(${scale})`;
+            this.bubbleRects.set(id, { x: bx, y: y + own + 12, w, h: hgt + 44 / this.zoom });
             // The form matters more than the card, and the zoom buttons sit over the bottom of the page.
             this.bringIn(id, bx, y + own + 12, w, hgt + 44 / this.zoom);
             return;
@@ -482,6 +540,7 @@ export class Canvas {
         bubble.classList.toggle('left', useLeft);
         const bx = useLeft ? left : right;
         bubble.style.transform = `translate(${bx}px, ${y}px) scale(${scale})`;
+        this.bubbleRects.set(id, { x: bx, y, w, h: hgt });
         this.bringIn(id, Math.min(x, bx), y, CARD_W + w + 14, Math.max(hgt, own));
     }
 
@@ -548,8 +607,8 @@ export class Canvas {
         // A design opens at a size you can read, from its first step, even when that leaves some of it off screen.
         this.zoom = Math.max(initial ? 0.8 : 0.3, scale);
         const start = initial && this.size.w * this.zoom > vw ? this.placeOf('start') : undefined;
-        this.tx = start ? vw / 2 - (start.x + CARD_W / 2) * this.zoom : (vw - this.size.w * this.zoom) / 2;
-        this.ty = 24;
+        this.tx = start ? vw / 2 - (start.x + CARD_W / 2) * this.zoom : (vw - this.size.w * this.zoom) / 2 - this.size.x * this.zoom;
+        this.ty = 24 - (initial ? (this.placeOf('start')?.y ?? 0) : this.size.y) * this.zoom;
         this.apply(!initial);
     }
 
@@ -566,7 +625,22 @@ export class Canvas {
     /** The zoom the bubbles were last placed for. */
     private placedAt = 1;
 
+    /** Keeps the flow in reach: the view goes a little past its edges, not off into empty space. */
+    private keepInReach() {
+        const [vw, vh] = [this.el.clientWidth, this.el.clientHeight];
+        if (!vw || !vh || !this.size.w) return;
+        const all = union([this.size, ...this.bubbleRects.values()]);
+        const clamp = (pan: number, start: number, length: number, view: number) => {
+            const [from, size] = [start * this.zoom, length * this.zoom];
+            const past = Math.min(120, view / 4, size / 2);
+            return Math.max(Math.min(0, view - size) - past, Math.min(Math.max(0, view - size) + past, pan + from)) - from;
+        };
+        this.tx = clamp(this.tx, all.x, all.w, vw);
+        this.ty = clamp(this.ty, all.y, all.h, vh);
+    }
+
     private apply(animate = false) {
+        this.keepInReach();
         this.world.classList.toggle('animate', animate);
         this.world.style.transform = `translate(${this.tx}px, ${this.ty}px) scale(${this.zoom})`;
         this.zoomLabel.textContent = `${Math.round(this.zoom * 100)}%`;
@@ -577,18 +651,108 @@ export class Canvas {
         if (animate) setTimeout(() => this.world.classList.remove('animate'), 260);
     }
 
+    // ---- Dragging cards ----
+
+    /** Follows a pointer that went down on a card. It's a click until it moves a little. */
+    private startMove(down: PointerEvent, card: HTMLElement) {
+        const id = card.dataset.id!;
+        const at = (e: PointerEvent): Point => {
+            const box = this.el.getBoundingClientRect();
+            return [(e.clientX - box.left - this.tx) / this.zoom, (e.clientY - box.top - this.ty) / this.zoom];
+        };
+        const [sx, sy] = at(down);
+        const was = this.offsetOf(id);
+        const from = this.rects.get(id)!;
+        // It lines up with cards that aren't moving with it.
+        const block = this.blockById(id);
+        const carried = new Set([id]);
+        if (block) for (const l of childLists(block)) { const visit = (bs: Block[]) => { for (const b of bs) { carried.add(b.id); childLists(b).forEach(c => visit(c.blocks)); } }; visit(l.blocks); }
+        const others = [...this.rects].filter(([key]) => this.cards.has(key) && !carried.has(key)).map(([, r]) => ({ ...r }));
+        let last = down;
+        let frame = 0;
+        const draw = () => {
+            frame = 0;
+            const [x, y] = at(last);
+            const near = 7 / this.zoom;
+            const snap = (v: number, to: number[]) => { const best = to.reduce((a, b) => Math.abs(b - v) < Math.abs(a - v) ? b : a, Infinity); return Math.abs(best - v) < near ? best : v; };
+            const nx = snap(from.x + x - sx, others.map(r => r.x));
+            const ny = snap(from.y + y - sy, others.map(r => r.y));
+            this.moving = { id, offset: { x: was.x + nx - from.x, y: was.y + ny - from.y } };
+            this.arrange();
+            // Over a "+", dropping it moves the step there in the flow.
+            const reach = 20 / this.zoom;
+            const hit = this.slots.map(s => { const p = numbers(s.node.style.transform); return { s, far: Math.hypot(p.x + 12 - x, p.y + 12 - y) }; })
+                .filter(({ s, far }) => far < reach && this.host.canMove(id, s.slot)).sort((a, b) => a.far - b.far)[0]?.s;
+            hit?.node.classList.add('drop-target');
+            this.moving.slot = hit;
+        };
+        const move = (e: PointerEvent) => {
+            if (e.pointerId !== down.pointerId) return;
+            last = e;
+            if (!this.moving) {
+                if (Math.hypot(e.clientX - down.clientX, e.clientY - down.clientY) < 5) return;
+                this.el.setPointerCapture(e.pointerId);
+                this.el.classList.add('dragging', 'moving');
+                card.classList.add('drag-source');
+                draw();
+            } else if (!frame) frame = requestAnimationFrame(draw);
+        };
+        const stop = () => {
+            cancelAnimationFrame(frame);
+            window.removeEventListener('pointermove', move);
+            window.removeEventListener('pointerup', up);
+            window.removeEventListener('pointercancel', cancel);
+            window.removeEventListener('keydown', key, true);
+            this.cancelMove = undefined;
+            this.moving = undefined;
+            this.el.classList.remove('dragging', 'moving');
+            card.classList.remove('drag-source');
+        };
+        const up = (e: PointerEvent) => {
+            if (e.pointerId !== down.pointerId) return;
+            if (this.moving) { last = e; draw(); }
+            const done = this.moving;
+            stop();
+            if (!done) return;
+            // The click that follows isn't one on the canvas.
+            const swallow = (c: Event) => { c.stopPropagation(); c.preventDefault(); };
+            window.addEventListener('click', swallow, { capture: true, once: true });
+            setTimeout(() => window.removeEventListener('click', swallow, true));
+            if (done.slot) this.host.moveTo(id, done.slot.slot);
+            else this.host.place(id, done.offset);
+            this.host.select(id);
+        };
+        const cancel = () => { const moved = !!this.moving; stop(); if (moved) this.arrange(); };
+        const key = (e: KeyboardEvent) => { if (e.key === 'Escape' && this.moving) { e.stopPropagation(); e.preventDefault(); cancel(); } };
+        window.addEventListener('pointermove', move);
+        window.addEventListener('pointerup', up);
+        window.addEventListener('pointercancel', cancel);
+        window.addEventListener('keydown', key, true);
+        this.cancelMove = stop;
+    }
+
     private bindPanZoom() {
         let drag: { x: number; y: number; tx: number; ty: number; id: number } | undefined;
         this.el.addEventListener('pointerdown', e => {
             const target = e.target as HTMLElement;
             if (e.button !== 0 && e.button !== 1) return;
-            if (target.closest('.card, .slot, button, input, select, textarea, .run-bubble')) return;
+            if (target.closest('.slot, button, input, select, textarea, .run-bubble')) return;
+            const card = target.closest<HTMLElement>('.card');
+            // A finger moves the card that's selected, and otherwise the canvas: cards can fill a phone's screen.
+            const pans = e.button === 1 || (e.pointerType === 'touch' && card?.dataset.id !== this.host.selected());
+            if (card && !pans) { if (!this.host.readOnly() && !this.cancelMove) this.startMove(e, card); return; }
+            if (card && e.pointerType !== 'touch') return;
             drag = { x: e.clientX, y: e.clientY, tx: this.tx, ty: this.ty, id: e.pointerId };
-            this.el.setPointerCapture(e.pointerId);
+            // On a card it's still a tap until it moves.
+            if (!card) this.el.setPointerCapture(e.pointerId);
             this.el.classList.add('panning');
         });
         this.el.addEventListener('pointermove', e => {
             if (!drag || e.pointerId !== drag.id) return;
+            if (!this.el.hasPointerCapture(e.pointerId)) {
+                if (Math.hypot(e.clientX - drag.x, e.clientY - drag.y) < 8) return;
+                this.el.setPointerCapture(e.pointerId);
+            }
             this.tx = drag.tx + e.clientX - drag.x;
             this.ty = drag.ty + e.clientY - drag.y;
             this.apply();
@@ -617,6 +781,27 @@ function branchLabels(block: Block, lists: ReturnType<typeof childLists>): strin
     }
     if (block.kind === 'event') return ['When it arrives', 'If nobody responds'];
     return lists.map(l => l.label);
+}
+
+function union(rects: Rect[]): Rect {
+    const x = Math.min(...rects.map(r => r.x));
+    const y = Math.min(...rects.map(r => r.y));
+    return { x, y, w: Math.max(...rects.map(r => r.x + r.w)) - x, h: Math.max(...rects.map(r => r.y + r.h)) - y };
+}
+
+function numbers(transform: string): { x: number; y: number } {
+    const t = /translate\(([-\d.e]+)px, ([-\d.e]+)px\)/.exec(transform);
+    return { x: Number(t?.[1] ?? 0), y: Number(t?.[2] ?? 0) };
+}
+
+/** A line from the bottom of one card to the top of another, wherever they are, and where its "+" goes. */
+export function connect([fx, fy]: Point, [tx, ty]: Point): { d: string; mid: Point } {
+    const mid: Point = [(fx + tx) / 2, (fy + ty) / 2];
+    if (Math.abs(fx - tx) < 1 && ty >= fy) return { d: `M ${fx} ${fy} V ${ty}`, mid };
+    if (ty - fy >= 24) return { d: rounded([[fx, fy], [fx, mid[1]], [tx, mid[1]], [tx, ty]]), mid };
+    // The next card is beside this one or above it: go around, between them when there's room.
+    const across = Math.abs(fx - tx) > CARD_W + 40 ? mid[0] : Math.max(fx, tx) + CARD_W / 2 + 26;
+    return { d: rounded([[fx, fy], [fx, fy + 18], [across, fy + 18], [across, ty - 18], [tx, ty - 18], [tx, ty]]), mid: [across, mid[1]] };
 }
 
 /** An orthogonal path through the points with rounded corners. */

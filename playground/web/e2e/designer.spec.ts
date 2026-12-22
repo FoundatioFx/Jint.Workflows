@@ -617,3 +617,124 @@ test('a shared script leaves your version of the example alone', async ({ page, 
     await page.locator('#examples').selectOption('hello');
     await expect(page.locator('#editor .view-lines')).toContainText('// mine // theirs');
 });
+
+const box = async (page: Page, title: string) => (await card(page, title).first().boundingBox())!;
+async function dragCard(page: Page, title: string, dx: number, dy: number) {
+    const from = await box(page, title);
+    const [x, y] = [from.x + 60, from.y + 14];
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x + dx / 2, y + dy / 2, { steps: 4 });
+    await page.mouse.move(x + dx, y + dy, { steps: 4 });
+}
+
+test('a card goes where you drag it, stays there, and Auto arrange puts it back', async ({ page }) => {
+    await open(page);
+    const arrange = page.getByRole('button', { name: 'Auto arrange' });
+    await expect(arrange).toBeDisabled();
+    await page.waitForTimeout(400);
+    const before = await box(page, 'Classify text');
+    const other = await box(page, 'Post to Slack');
+    const code = () => page.evaluate(() => (window as unknown as { designerDebug: { code(): string } }).designerDebug.code());
+    const codeBefore = await code();
+    await dragCard(page, 'Classify text', -230, 30);
+    await page.mouse.up();
+    const moved = await box(page, 'Classify text');
+    expect(moved.x - before.x).toBeCloseTo(-230, -1);
+    expect(moved.y - before.y).toBeCloseTo(30, -1);
+    expect(await box(page, 'Post to Slack')).toEqual(other);
+    expect(await code()).toBe(codeBefore);
+    await expect(card(page, 'Classify text')).toHaveClass(/selected/);
+
+    await page.getByRole('button', { name: 'Undo', exact: true }).click();
+    expect((await box(page, 'Classify text')).x).toBeCloseTo(before.x, 0);
+    await page.getByRole('button', { name: 'Redo', exact: true }).click();
+    expect((await box(page, 'Classify text')).x).toBeCloseTo(moved.x, 0);
+
+    // Still there after a reload, and after the code is edited.
+    await page.waitForTimeout(600);
+    await page.goto('about:blank');
+    await page.goto(url);
+    const gap = async () => Math.round((await box(page, 'Classify text')).x - (await box(page, 'Ask AI')).x);
+    await expect.poll(gap).toBeLessThan(-150);
+    await page.getByRole('button', { name: 'Code', exact: true }).click();
+    await page.locator('.code-editor .view-line', { hasText: 'async function main' }).click();
+    await page.keyboard.press('End');
+    await page.keyboard.press('Enter');
+    await page.keyboard.insertText("console.log('hi');");
+    await expect(card(page, 'Write to the log')).toBeVisible();
+    expect(await gap()).toBeLessThan(-150);
+    await arrange.click();
+    await expect.poll(gap).toBe(0);
+    await expect(arrange).toBeDisabled();
+});
+
+test('dropping a card on a + moves the step, and Escape puts it back', async ({ page }) => {
+    await open(page);
+    await page.waitForTimeout(400);
+    const titles = () => page.evaluate(() => (window as unknown as { designerDebug: { doc: { body: { kind: string; fn?: string }[] } } }).designerDebug.doc.body.map(b => b.fn ?? b.kind));
+    const before = await titles();
+    const from = await box(page, 'Classify text');
+    await dragCard(page, 'Classify text', -200, 40);
+    await page.keyboard.press('Escape');
+    await page.mouse.up();
+    expect(await box(page, 'Classify text')).toEqual(from);
+
+    // The + after "Ask AI".
+    const slot = (await page.locator('.slot[data-slot="root:2"]').boundingBox())!;
+    await dragCard(page, 'Classify text', slot.x + slot.width / 2 - from.x - 60, slot.y + slot.height / 2 - from.y - 14);
+    await expect(page.locator('.slot.drop-target')).toHaveCount(1);
+    await page.mouse.up();
+    expect(await titles()).toEqual([before[1], before[0], ...before.slice(2)]);
+    expect(await overlaps(page)).toEqual([]);
+    await expect(page.getByRole('button', { name: 'Auto arrange' })).toBeDisabled();
+});
+
+test('steps inside move with their step, and Shift and the arrow keys move a card', async ({ page }) => {
+    await open(page);
+    await page.waitForTimeout(400);
+    const nested = async () => (await page.locator('.card.kind-if').first().boundingBox())!;
+    const inside = await nested();
+    await dragCard(page, 'Wait for “review”', 90, 0);
+    await page.mouse.up();
+    expect((await nested()).x - inside.x).toBeCloseTo(90, -1);
+    await card(page, 'Ask AI').first().click();
+    // Undo puts back both presses at once.
+    const layout = () => page.evaluate(() => {
+        const { doc } = (window as unknown as { designerDebug: { doc: { layout?: Record<string, { x: number; y: number }>; body: { id: string; fn?: string }[] } } }).designerDebug;
+        return doc.layout?.[doc.body.find(b => b.fn === 'askLLM')!.id];
+    });
+    await page.keyboard.press('Shift+ArrowRight');
+    await page.keyboard.press('Shift+ArrowRight');
+    await expect.poll(layout).toEqual({ x: 32, y: 0 });
+    await page.getByRole('button', { name: 'Undo', exact: true }).click();
+    await expect.poll(layout).toBeUndefined();
+});
+
+test('scrolling stops a little past the flow', async ({ page }) => {
+    for (const template of ['support-approval', 'retries']) {
+        await page.goto('about:blank');
+        await open(page, template);
+        await page.waitForTimeout(400);
+        const canvas = (await page.locator('.canvas').boundingBox())!;
+        await page.mouse.move(canvas.x + canvas.width / 2, canvas.y + canvas.height / 2);
+        // How far the nearest card is from each edge of the view, when scrolled as far as it goes.
+        const gaps = () => page.locator('.card').evaluateAll((cards, c) => {
+            const r = cards.map(x => x.getBoundingClientRect());
+            return { top: Math.min(...r.map(x => x.top)) - c.y, bottom: c.y + c.height - Math.max(...r.map(x => x.bottom)), left: Math.min(...r.map(x => x.left)) - c.x, right: c.x + c.width - Math.max(...r.map(x => x.right)) };
+        }, canvas);
+        for (const [dx, dy, edge] of [[0, -9000, 'top'], [0, 9000, 'bottom'], [-9000, 0, 'left'], [9000, 0, 'right']] as const) {
+            await page.mouse.wheel(dx, dy);
+            await page.waitForTimeout(100);
+            const g = await gaps();
+            const vertical = edge === 'top' || edge === 'bottom';
+            // 120px past the edge of the flow, which has a "+" and some room around its cards.
+            const flow = (vertical ? canvas.height - g.top - g.bottom : canvas.width - g.left - g.right);
+            const spare = Math.max(0, (vertical ? canvas.height : canvas.width) - flow);
+            expect(g[edge], `${template} ${edge}`).toBeGreaterThan(20);
+            expect(g[edge], `${template} ${edge}`).toBeLessThan(spare + 300);
+            // Some of it is always in view.
+            expect(await page.locator('.card').evaluateAll((cards, c) => cards.some(x => { const r = x.getBoundingClientRect(); return r.right > c.x + 20 && r.left < c.x + c.width - 20 && r.bottom > c.y + 10 && r.top < c.y + c.height - 10; }), canvas)).toBe(true);
+        }
+    }
+});

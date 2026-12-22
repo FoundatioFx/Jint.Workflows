@@ -3,7 +3,7 @@ import {
     ArrowDown, ArrowLeft, ArrowUp, BellRing, Braces, Check, ChevronDown, ChevronsUpDown, CircleCheck, CirclePause, CircleX, Clipboard, ClipboardCheck, Code, Columns3, Compass, Copy, CopyPlus, CreditCard,
     Ellipsis, Flag, GitFork, Hourglass, Inbox, LifeBuoy, ListChecks, LogOut, Mail, MessageSquare, Newspaper, NotebookPen, OctagonX, Package,
     Pencil, Pin, Play, Plus, Recycle, Redo2, RefreshCw, Repeat, Repeat1, Route, Search, Send, Share2, SkipForward, Sparkles, Split, SunMoon,
-    Tag, Timer, Trash, Undo2, User, UserCheck, X, Zap, createElement, type IconNode,
+    Tag, Timer, Trash, Workflow, Undo2, User, UserCheck, X, Zap, createElement, type IconNode,
 } from 'lucide';
 
 const ICONS = {
@@ -13,7 +13,7 @@ const ICONS = {
     'list-checks': ListChecks, 'log-out': LogOut, mail: Mail, 'message-square': MessageSquare, newspaper: Newspaper, 'notebook-pen': NotebookPen,
     'octagon-x': OctagonX, package: Package, pencil: Pencil, pin: Pin, play: Play, plus: Plus, recycle: Recycle, 'redo-2': Redo2, 'refresh-cw': RefreshCw,
     repeat: Repeat, 'repeat-1': Repeat1, route: Route, search: Search, send: Send, 'share-2': Share2, 'skip-forward': SkipForward, sparkles: Sparkles,
-    split: Split, 'sun-moon': SunMoon, tag: Tag, timer: Timer, trash: Trash, 'undo-2': Undo2, user: User, 'user-check': UserCheck, x: X, zap: Zap,
+    split: Split, 'sun-moon': SunMoon, tag: Tag, timer: Timer, trash: Trash, 'undo-2': Undo2, user: User, 'user-check': UserCheck, workflow: Workflow, x: X, zap: Zap,
 } satisfies Record<string, IconNode>;
 
 /** The icons bundled with the designer. */

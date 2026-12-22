@@ -1,7 +1,7 @@
 // The designer component: toolbox, canvas and settings panel around one document. It knows
 // nothing about how scripts run; a host gives it a catalog and, for the run view, a trace.
 import type { Catalog } from '../catalog';
-import { childLists, cloneBlock, countInside, findBlock, locate, walk, type Block, type Doc } from '../model';
+import { childLists, cloneBlock, countInside, findBlock, locate, placeAt, placeByNeighbor, pruneLayout, sameFlow, walk, type Block, type Doc, type Offset } from '../model';
 import { scopeAt, useCatalog } from '../scope';
 import type { RunView } from '../trace';
 import { validate, type Problem } from '../validate';
@@ -18,6 +18,8 @@ export interface DesignerOptions {
     catalog: Catalog;
     doc: Doc;
     onChange?(doc: Doc): void;
+    /** Steps were dragged somewhere else: the design has to be saved, but its code is the same. */
+    onArrange?(doc: Doc): void;
     onSelect?(id: string | undefined): void;
     /** The side panel while a run is shown (instead of the settings form). */
     runPanel?(selected: string | undefined): HTMLElement;
@@ -49,8 +51,8 @@ export class ScriptDesigner {
     private toolbox: HTMLElement;
     private side: HTMLElement;
     private run: { view: RunView; phase: RunPhase } | undefined;
-    private draggingId: string | undefined;
     private readOnlyMode = false;
+    private arrangeButton: HTMLButtonElement;
 
     private options: DesignerOptions;
 
@@ -69,7 +71,9 @@ export class ScriptDesigner {
             select: id => this.select(id),
             insertAt: (slot, anchor) => this.openAddMenu(slot, anchor),
             drop: (slot, data) => this.drop(slot, data),
-            canDrop: slot => this.canDrop(slot),
+            canMove: (id, slot) => this.canMove(id, slot),
+            moveTo: (id, slot) => this.moveTo(id, slot),
+            place: (id, offset) => this.place(id, offset),
             cardMenu: (id, anchor) => this.cardMenu(id, anchor),
             addBranch: id => this.addBranch(id),
             toggleCollapse: id => { this.collapsed.has(id) ? this.collapsed.delete(id) : this.collapsed.add(id); this.canvas.render(); },
@@ -79,11 +83,13 @@ export class ScriptDesigner {
         });
         this.toolbox = h('aside', { class: 'toolbox', 'aria-label': 'Steps you can add' });
         this.side = h('aside', { class: 'side', 'aria-label': 'Settings' });
+        this.arrangeButton = h('button', { class: 'auto-arrange', title: 'Put every step back in its automatic place', 'aria-label': 'Auto arrange', onclick: () => this.autoArrange() }, icon('workflow', 14), h('span', null, 'Auto arrange'));
         const zoom = h('div', { class: 'zoom-controls' },
             h('button', { title: 'Zoom out', 'aria-label': 'Zoom out', onclick: () => this.canvas.zoomBy(1 / 1.2) }, '−'),
             h('button', { title: 'Actual size', onclick: () => this.canvas.resetZoom(), class: 'zoom-reset' }, this.canvas.zoomLabel),
             h('button', { title: 'Zoom in', 'aria-label': 'Zoom in', onclick: () => this.canvas.zoomBy(1.2) }, '+'),
-            h('button', { title: 'Fit to screen', onclick: () => this.canvas.fit() }, 'Fit'));
+            h('button', { title: 'Fit to screen', onclick: () => this.canvas.fit() }, 'Fit'),
+            this.arrangeButton);
         this.el = h('div', { class: 'designer' }, this.toolbox, h('div', { class: 'canvas-wrap' }, this.canvas.el, zoom), this.side);
         // Shortcuts work wherever the focus is, unless someone is typing.
         document.addEventListener('keydown', e => {
@@ -94,8 +100,6 @@ export class ScriptDesigner {
             const history = (e.ctrlKey || e.metaKey) && ['z', 'y'].includes(e.key.toLowerCase()) && !target.closest('[role="dialog"]');
             if (target === document.body || this.el.contains(target) || history) this.keydown(e);
         });
-        this.canvas.el.addEventListener('dragstart', e => { this.draggingId = (e.target as HTMLElement).closest<HTMLElement>('.card')?.dataset.id; });
-        document.addEventListener('dragend', () => { this.draggingId = undefined; });
         this.refresh(true);
         this.renderToolbox();
     }
@@ -149,7 +153,7 @@ export class ScriptDesigner {
         const entering = !!view !== !!this.run;
         this.run = view ? { view, phase } : undefined;
         this.el.classList.toggle('running', !!view);
-        if (entering) { this.canvas.render(); this.renderSide(); }
+        if (entering) { this.canvas.render(); this.updateArrange(); this.renderSide(); }
         else { this.canvas.paint(); this.renderSide(true); }
     }
 
@@ -157,6 +161,7 @@ export class ScriptDesigner {
         this.readOnlyMode = readOnly;
         this.el.classList.toggle('read-only', readOnly);
         this.canvas.render();
+        this.updateArrange();
         this.renderSide();
     }
 
@@ -166,11 +171,13 @@ export class ScriptDesigner {
         if (!prev) return;
         this.future.push({ json: JSON.stringify(this.doc), opened: prev.opened });
         const mode = this.doc.mode;
+        const before = this.doc;
         this.doc = this.restore(prev);
         this.lastEdit = { key: '', at: 0 };
         this.refresh(true);
         if (this.doc.mode !== mode) this.renderToolbox();
-        this.options.onChange?.(this.doc);
+        if (this.options.onArrange && sameFlow(before, this.doc)) this.options.onArrange(this.doc);
+        else this.options.onChange?.(this.doc);
     }
 
     redo() {
@@ -179,11 +186,13 @@ export class ScriptDesigner {
         if (!next) return;
         this.history.push({ json: JSON.stringify(this.doc), opened: next.opened });
         const mode = this.doc.mode;
+        const before = this.doc;
         this.doc = this.restore(next);
         this.lastEdit = { key: '', at: 0 };
         this.refresh(true);
         if (this.doc.mode !== mode) this.renderToolbox();
-        this.options.onChange?.(this.doc);
+        if (this.options.onArrange && sameFlow(before, this.doc)) this.options.onArrange(this.doc);
+        else this.options.onChange?.(this.doc);
     }
 
     /** An earlier version of the design, keeping today's name and test values: undo is for the design. */
@@ -208,7 +217,7 @@ export class ScriptDesigner {
         const block = item.create();
         if (block.kind === 'call' && block.saveAs) block.saveAs = this.uniqueName(block.saveAs);
         const target = slot ?? this.defaultSlot();
-        this.edit(() => target.list.splice(target.index, 0, block), 'add');
+        this.edit(() => { target.list.splice(target.index, 0, block); placeByNeighbor(this.doc, target.list, target.index); }, 'add');
         this.select(block.id, { reveal: true });
         requestAnimationFrame(() => (this.side.querySelector('.inspector-body input, .inspector-body [contenteditable], .inspector-body select, .inspector-body textarea') as HTMLElement | null)?.focus());
     }
@@ -221,8 +230,40 @@ export class ScriptDesigner {
         this.flush();
         this.snapshot(key);
         change();
+        pruneLayout(this.doc);
         this.refresh(structural);
         this.options.onChange?.(this.doc);
+    }
+
+    /** Records steps moving on the canvas. The flow and its code stay the same. */
+    private arrange(change: () => void, key: string) {
+        if (this.readOnlyMode || this.run) return;
+        this.flush();
+        this.snapshot(key);
+        change();
+        this.refresh();
+        this.options.onArrange?.(this.doc);
+    }
+
+    private place(id: string, offset: Offset) {
+        const now = this.doc.layout?.[id] ?? { x: 0, y: 0 };
+        if (Math.round(offset.x) === now.x && Math.round(offset.y) === now.y) { this.canvas.render(); return; }
+        this.arrange(() => placeAt(this.doc, id, offset), `place:${id}`);
+    }
+
+    /** Puts every step back where the designer would put it. */
+    autoArrange() {
+        if (!this.doc.layout) return;
+        this.arrange(() => { delete this.doc.layout; }, 'arrange');
+        this.canvas.fit(true);
+    }
+
+    private nudge(id: string, dx: number, dy: number) {
+        const at = this.doc.layout?.[id] ?? { x: 0, y: 0 };
+        // Like typing: holding the key down makes one undo step.
+        this.arrange(() => placeAt(this.doc, id, { x: at.x + dx, y: at.y + dy }), `field:place:${id}`);
+        this.canvas.reveal(id);
+        this.canvas.focusCard(id);
     }
 
     private snapshot(key: string, opened = false) {
@@ -246,11 +287,14 @@ export class ScriptDesigner {
         let n = 0;
         walk(this.doc.body, b => this.numbers.set(b.id, ++n));
         this.canvas.render();
+        this.updateArrange();
         // The state before the next in-place edit, for undo.
         this.pending = JSON.stringify(this.doc);
         if (redrawSide) this.renderSide();
         else this.updateSideProblems();
     }
+
+    private updateArrange() { this.arrangeButton.disabled = !this.doc.layout || !!this.run || this.readOnlyMode; }
 
     private uniqueName(base: string) {
         const taken = new Set<string>();
@@ -285,7 +329,7 @@ export class ScriptDesigner {
         const at = locate(this.doc.body, id);
         if (!at) return;
         const copy = cloneBlock(at.list[at.index]);
-        this.edit(() => at.list.splice(at.index + 1, 0, copy), 'duplicate');
+        this.edit(() => { at.list.splice(at.index + 1, 0, copy); placeByNeighbor(this.doc, at.list, at.index + 1); }, 'duplicate');
         this.select(copy.id, { reveal: true });
     }
 
@@ -294,7 +338,7 @@ export class ScriptDesigner {
         if (!at) return;
         const to = at.index + delta;
         if (to < 0 || to >= at.list.length) return;
-        this.edit(() => { const [b] = at.list.splice(at.index, 1); at.list.splice(to, 0, b); }, 'move');
+        this.edit(() => { const [b] = at.list.splice(at.index, 1); at.list.splice(to, 0, b); placeByNeighbor(this.doc, at.list, to); }, 'move');
         this.canvas.reveal(id);
     }
 
@@ -308,30 +352,32 @@ export class ScriptDesigner {
         this.select(id);
     }
 
-    private canDrop(slot: Slot) {
-        if (!this.draggingId) return true;
-        const block = findBlock(this.doc.body, this.draggingId);
-        if (!block) return true;
+    /** Whether dropping a step on this "+" moves it somewhere else in the flow. */
+    private canMove(id: string, slot: Slot) {
+        const at = locate(this.doc.body, id);
+        if (!at) return false;
+        // The "+" on either side of it is where it is now.
+        if (at.list === slot.list && (slot.index === at.index || slot.index === at.index + 1)) return false;
+        const block = at.list[at.index];
         // Not into itself.
         let inside = false;
         walk([block], b => { for (const l of childLists(b)) if (l.blocks === slot.list) inside = true; });
         return !inside;
     }
 
+    private moveTo(id: string, slot: Slot) {
+        const at = locate(this.doc.body, id);
+        if (!at || !this.canMove(id, slot)) return;
+        this.edit(() => {
+            const [block] = at.list.splice(at.index, 1);
+            const index = at.list === slot.list && at.index < slot.index ? slot.index - 1 : slot.index;
+            slot.list.splice(index, 0, block);
+            placeByNeighbor(this.doc, slot.list, index);
+        }, 'move');
+        this.select(id);
+    }
+
     private drop(slot: Slot, data: DataTransfer) {
-        const moveId = data.getData('application/x-designer-move');
-        if (moveId) {
-            if (!this.canDrop(slot)) return;
-            const at = locate(this.doc.body, moveId);
-            if (!at) return;
-            this.edit(() => {
-                const [block] = at.list.splice(at.index, 1);
-                const index = at.list === slot.list && at.index < slot.index ? slot.index - 1 : slot.index;
-                slot.list.splice(index, 0, block);
-            }, 'move');
-            this.select(moveId);
-            return;
-        }
         const key = data.getData('application/x-designer-new');
         const item = paletteFor(this.options.catalog, this.doc.mode).find(i => i.key === key);
         if (item) this.add(item, slot);
@@ -433,7 +479,7 @@ export class ScriptDesigner {
     private paste(slot = this.defaultSlot()) {
         const block = this.copied();
         if (!block) return;
-        this.edit(() => slot.list.splice(slot.index, 0, block), 'paste');
+        this.edit(() => { slot.list.splice(slot.index, 0, block); placeByNeighbor(this.doc, slot.list, slot.index); }, 'paste');
         this.select(block.id, { reveal: true });
     }
 
@@ -523,7 +569,8 @@ export class ScriptDesigner {
                     h('ul', null,
                         h('li', null, 'Click ', h('b', null, '+'), ' between steps to add one there.'),
                         h('li', null, 'In any text, press ', h('kbd', null, '{'), ' or ', icon('zap', 13), ' to use data from an earlier step.'),
-                        h('li', null, h('kbd', null, 'Del'), ' deletes, ', h('kbd', null, 'Ctrl Z'), ' undoes, ', h('kbd', null, '↑'), h('kbd', null, '↓'), ' move between steps, ', h('kbd', null, 'Alt'), ' with them moves the step.'),
+                        h('li', null, h('kbd', null, 'Del'), ' deletes, ', h('kbd', null, 'Ctrl Z'), ' undoes, ', h('kbd', null, '↑'), h('kbd', null, '↓'), ' move between steps, ', h('kbd', null, 'Alt'), ' with them moves the step in the flow.'),
+                        h('li', null, 'Drag a card to put it where you like, or onto a ', h('strong', null, '+'), ' to move it in the flow. ', h('strong', null, 'Auto arrange'), ' tidies up.'),
                         h('li', null, 'Open ', h('b', null, 'Code'), ' to see the script this builds. Edit it there and the diagram follows.')))));
     }
 
@@ -544,6 +591,11 @@ export class ScriptDesigner {
         if (mod && e.key.toLowerCase() === 'z' && editable) { e.preventDefault(); e.shiftKey ? this.redo() : this.undo(); return; }
         if (mod && e.key.toLowerCase() === 'y' && editable) { e.preventDefault(); this.redo(); return; }
         const id = this.selectedId;
+        const nudge = { ArrowUp: [0, -1], ArrowDown: [0, 1], ArrowLeft: [-1, 0], ArrowRight: [1, 0] }[e.key];
+        if (nudge && e.shiftKey && !mod && !e.altKey) {
+            if (id && editable) { e.preventDefault(); this.nudge(id, nudge[0] * 16, nudge[1] * 16); }
+            return;
+        }
         if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && !mod && !e.altKey) {
             const order = this.order();
             const i = id ? order.indexOf(id) : -1;
