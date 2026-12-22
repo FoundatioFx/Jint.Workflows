@@ -31,7 +31,7 @@ workflow.RegisterSuspendFunction("sleep", args =>
     DurationParser.Parse(args[0]));
 ```
 
-`DurationParser.Parse` accepts string durations (`"5d"`, `"2h"`, `"30m"`, `"10s"`) or numeric milliseconds.
+`DurationParser.Parse` accepts numeric milliseconds (`5000` or `"5000"`) or a string of one or more number-unit pairs: `ms`, `s`, `m`, `h`, `d`, `w` (`"250ms"`, `"10s"`, `"1h30m"`, `"1w"`). Negative or malformed durations throw, which the script sees as a `TypeError` from `sleep(...)` that it can catch. Pass the engine's `TimeProvider` as the second argument if you use one (e.g. in tests): `DurationParser.Parse(args[0], timeProvider)`.
 
 ```javascript
 await sleep('1d');
@@ -73,27 +73,50 @@ workflow.RaiseEvent(script, state, "payment-received", new { amount = 100 });
 workflow.TimeoutEvent(script, state);
 ```
 
-`SuspensionInfo.EventNames` exposes the names the workflow is awaiting, so your orchestrator can subscribe the right listeners.
+`SuspensionInfo.EventNames` exposes the names the workflow is awaiting, so your orchestrator can subscribe the right listeners. Raising an event the workflow isn't waiting for throws `InvalidOperationException`.
 
-## Fan-out and Promise.race
+## Several pending suspensions
 
-Standard `Promise.all` and `Promise.race` work over step and suspend calls:
+A script can wait on several things at once. Each pending suspension keeps its own slot in the journal and its own `ResumeAt`, and the workflow suspends once nothing else can make progress.
 
 ```javascript
-// Parallel fetches
-const [orders, customers] = await Promise.all([
-    fetchOrders(),
-    fetchCustomers(),
+// Notify while waiting: the step runs now, the wait stays pending.
+const [approval] = await Promise.all([waitForEvent('approval'), notifyApprover()]);
+
+// First of two events.
+const r = await Promise.race([
+    waitForEvent('payment').then(p => ({ kind: 'paid', p })),
+    waitForEvent('cancel').then(() => ({ kind: 'cancelled' })),
 ]);
 
-// Race a payment against a cancel
-const result = await Promise.race([
-    waitForEvent('payment').then(p => ({ kind: 'paid', p })),
-    waitForEvent('cancel').then(() => ({ kind: 'canceled' })),
+// Deadline: an event or a timer, whichever comes first.
+const outcome = await Promise.race([
+    waitForEvent('approve').then(() => 'approved'),
+    sleep('2d').then(() => 'expired'),
 ]);
 ```
 
-Each call takes the next journal slot in scheduling order. When multiple suspends happen in a single execution, **first-scheduled wins** — the orchestrator observes only the first one, and the rest re-run on subsequent resumes. This keeps replay deterministic.
+On the C# side:
+
+- `result.Suspensions` lists every pending suspension in call order. `result.Suspension` is the first one.
+- `result.NextResumeAt` is the earliest `ResumeAt` across all of them: schedule the next wake-up for that time.
+- `RaiseEvent(state, name, payload)` delivers to the newest pending `waitForEvent` that accepts `name`. It throws `InvalidOperationException` when nothing is waiting for that name, so a stray event can't resolve the wrong wait. `state.PendingEventNames` lists the names that are being waited for.
+- `Resume(state)` without a value resolves the timer due soonest (a sleep, a retry, a timed suspension, or a `waitForEvent` timeout, which the script sees as a `TimeoutError`), even if it's a little early. That way a scheduler that wakes at `NextResumeAt` and calls `Resume` always does the right thing. With no timers pending, it resolves the first plain suspension.
+- `Resume(state, value)` with a value resolves the first suspension waiting for input (one with no `ResumeAt`), then any other plain suspension. Values never go to a retry or an event wait: those throw.
+- `TimeoutEvent(state)` times out the `waitForEvent` whose timeout is due soonest, or the newest one if none has a timeout.
+- `SuspensionInfo.IsEventWait` marks `waitForEvent` suspensions; their `FunctionName` is an internal name.
+- To pick a specific suspension, pass its id:
+
+```csharp
+var approval = result.Suspensions.First(s => s.FunctionName == "getApproval");
+workflow.ResumeWorkflow(script, result.State!, true, new WorkflowRunOptions { SuspensionId = approval.Id });
+```
+
+Resolving one suspension leaves the others pending with their original `ResumeAt`.
+
+::: tip
+A wait that loses a `Promise.race` stays pending: JavaScript has no way to cancel it. That's why events go to the newest matching wait, which in a loop is the one the script is still awaiting. Losers do accumulate in the state, so for long loops use [`continueAsNew`](./continue-as-new).
+:::
 
 ## Error semantics
 

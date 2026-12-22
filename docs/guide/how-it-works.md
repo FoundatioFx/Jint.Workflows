@@ -2,21 +2,51 @@
 
 Jint.Workflows uses **deterministic replay** — the same model Azure Durable Functions, Vercel's Workflow SDK, Temporal, and Restate use. This page explains the model so you can reason about what's safe and what's not.
 
+## One run, start to finish
+
+```mermaid
+sequenceDiagram
+    participant App as Your app
+    participant Engine as WorkflowEngine
+    participant Script as Script
+    participant Store as Your database
+    App->>Engine: RunWorkflowAsync(script, "main", args)
+    Engine->>Script: call main(args)
+    Script->>Engine: await fetchOrder(id)
+    Engine->>Engine: run the step, journal its result
+    Script->>Engine: await sleep('3d')
+    Engine-->>App: Suspended: State, NextResumeAt
+    App->>Store: save State.Serialize()
+    Note over App,Store: Three days pass. Nothing is running.
+    App->>Store: load the JSON
+    App->>Engine: ResumeWorkflowAsync(script, state)
+    Engine->>Script: call main(args) again, from the top
+    Script->>Engine: await fetchOrder(id)
+    Engine-->>Script: result from the journal (the step doesn't run)
+    Script->>Engine: await sleep('3d')
+    Engine-->>Script: resolved by this resume
+    Script->>Engine: await getApproval('manager', id)
+    Engine-->>App: Suspended again: save the new state
+```
+
+Between activations, the only thing that exists is the JSON you saved. Any process with the same script and registrations can pick it up.
+
 ## The journal
 
-Every `await` of a registered step or suspend produces a journal entry. The journal is just a list of `{ type, name, resultJson }` tuples recorded in the order the script awaits them.
-
-When the script is suspended, the journal is serialized as JSON. When resumed, the script re-executes from the top — every `await` that has a matching journal entry returns the cached result immediately instead of re-running.
+Every call to a registered step or suspend function takes the next **slot** in the journal, in call order. Steps and suspends return promises. When a step finishes or a suspension is resumed, its result is delivered to the script, and the script runs until it's idle before the next result is delivered. The journal records each slot's result, the order results were delivered (`seq`), and the workflow time at that moment (`atMs`).
 
 ```
 Journal: [
-  { type: "step",    name: "fetchOrder",  result: {"id":"ORD-001",...} },
-  { type: "suspend", name: "",            result: true  },   // resume value
-  { type: "step",    name: "sendEmail",   result: true  }
+  { type: "step",       name: "fetchOrder",  result: {"id":"ORD-001",...}, seq: 0, atMs: ... },
+  { type: "suspend",    name: "sleep",                                     seq: 1, atMs: ... },  // resumed
+  { type: "step_error", name: "sendEmail",   error: "SMTP unavailable",    seq: 2, atMs: ... },
+  { type: "suspend",    name: "getApproval" }                                                     // pending
 ]
 ```
 
-On replay, the script hits `await fetchOrder(...)` → journal slot 0 → returns the cached order; `await sleep(...)` → journal slot 1 → returns `true`; `await sendEmail(...)` → journal slot 2 → returns `true`. Once the journal is exhausted, new `await`s actually execute.
+A pending suspension (or a step waiting for a durable retry) keeps its slot as a placeholder, so work the script schedules while it's waiting gets later slots. Resuming fills the placeholder.
+
+When resumed, the script re-executes from the top. Each call is matched against its slot, and recorded results are delivered again in their recorded order, so the script takes the same path and schedules the same calls, even when concurrent steps finished in a different order than they started. Once the recorded results run out, new calls actually execute.
 
 ## What gets stored
 
@@ -28,7 +58,7 @@ class WorkflowState
     string ArgumentsJson;    // initial arguments
     List<JournalEntry> Journal;
     string RunId;            // stable across resumes
-    long   StartedAtMs;      // for deterministic Date.now()
+    long   StartedAtMs;      // workflow time before the first result
     Dictionary<string,string> Metadata;
     string? ParentRunId;     // set by continueAsNew
 }
@@ -41,7 +71,7 @@ Notably **the script is not stored**. You pass it on every resume. This means yo
 Three properties make replay safe:
 
 1. **Steps are pure from the journal's perspective.** Even if the underlying .NET code has side effects, only the first execution runs them. Replays return cached results.
-2. **Time is pinned.** `Date.now()`, `new Date()`, and `Math.random()` are overridden to return deterministic values during replay. After the journal runs out, they return real wall-clock time and fresh randomness.
+2. **Time and randomness are deterministic.** `Date.now()` and `new Date()` return workflow time: the start time, then the time the result the script is reacting to was delivered (e.g. when a sleep was resumed or a step finished). Replay sees exactly the same values, so elapsed-time math across suspensions is stable. Time doesn't advance while synchronous code runs, so don't busy-wait on it. `Math.random()` is a sequence seeded from the run ID, so it gives the same values on every replay, in any process.
 3. **Console output is suppressed during replay.** If you wire `console.log` to a .NET logger, it won't double-log on each resume.
 
 ## Cancellation, cost, and restrictions

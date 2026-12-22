@@ -227,7 +227,7 @@ public class WorkflowTests
         Assert.NotEmpty(json);
 
         AdvanceTo(time, result);
-        var result2 = workflow.ResumeWorkflow(script, json);
+        var result2 = workflow.ResumeWorkflow(script, WorkflowState.Deserialize(json));
         Assert.Equal("hello world", result2.Value!.AsString());
     }
 
@@ -363,11 +363,11 @@ public class WorkflowTests
             }
         ", "main");
 
-        var result = workflow.RunWorkflow(10);
+        var result = workflow.Run(10);
         Assert.Equal(WorkflowStatus.Suspended, result.Status);
 
         AdvanceTo(time, result);
-        var result2 = workflow.ResumeWorkflow(result.State!);
+        var result2 = workflow.Resume(result.State!);
         Assert.Equal(11.0, result2.Value!.AsNumber());
     }
 
@@ -539,7 +539,7 @@ public class WorkflowTests
         var json = result.State!.Serialize();
 
         AdvanceTo(time, result);
-        var result2 = workflow.ResumeWorkflow(script, json);
+        var result2 = workflow.ResumeWorkflow(script, WorkflowState.Deserialize(json));
         Assert.Equal("test:42", result2.Value!.AsString());
     }
 
@@ -726,11 +726,11 @@ public class WorkflowTests
 
         var times = r4.Value!.AsString().Split(',').Select(long.Parse).ToArray();
 
-        // t0, t1, t2 all during replay — frozen to start time
+        // Each value is the time of the resume the script was running after, and
+        // replay reproduces it: start, +1d, +1d+2d, +1d+2d+3d.
         Assert.Equal(startMs, times[0]);
-        Assert.Equal(startMs, times[1]);
-        Assert.Equal(startMs, times[2]);
-        // t3 past journal — accumulated time: start + 1d + 2d + 3d = start + 6d
+        Assert.Equal(s_fixedStart.AddDays(1).ToUnixTimeMilliseconds(), times[1]);
+        Assert.Equal(s_fixedStart.AddDays(3).ToUnixTimeMilliseconds(), times[2]);
         Assert.Equal(s_fixedStart.AddDays(6).ToUnixTimeMilliseconds(), times[3]);
 
         // Replay from r3's state again — t0, t1, t2 identical
@@ -1048,7 +1048,7 @@ public class WorkflowTests
     }
 
     [Fact]
-    public void RetryableStepDoesNotPolluteJournal()
+    public void RetryableStep_ParksInItsSlotAndCountsAttempts()
     {
         var callCount = 0;
         var (workflow, time) = CreateEngine();
@@ -1064,12 +1064,16 @@ public class WorkflowTests
 
         var r1 = workflow.RunWorkflow(script, "main");
         Assert.Equal(WorkflowStatus.Suspended, r1.Status);
-        Assert.Empty(r1.State!.Journal);
+        var parked = Assert.Single(r1.State!.Journal);
+        Assert.Equal("retry", parked.Type);
+        Assert.True(parked.IsPending);
+        Assert.Equal(1, r1.Suspension!.Attempt);
 
         AdvanceTo(time, r1);
         var r2 = workflow.ResumeWorkflow(script, r1.State!);
         Assert.Equal(WorkflowStatus.Suspended, r2.Status);
-        Assert.Empty(r2.State!.Journal);
+        Assert.Single(r2.State!.Journal);
+        Assert.Equal(2, r2.Suspension!.Attempt);
 
         AdvanceTo(time, r2);
         var r3 = workflow.ResumeWorkflow(script, r2.State!);
@@ -1153,8 +1157,8 @@ public class WorkflowTests
             }";
 
         using var cts = new CancellationTokenSource(TimeSpan.FromMilliseconds(200));
-        Assert.ThrowsAny<Exception>(() =>
-            workflow.RunWorkflow(script, "main", cts.Token));
+        Assert.Throws<OperationCanceledException>(() =>
+            workflow.RunWorkflow(script, "main", new WorkflowRunOptions { CancellationToken = cts.Token }));
     }
 
     [Fact]
@@ -1172,7 +1176,7 @@ public class WorkflowTests
         var script = "async function main() { return await checkToken(); }";
 
         using var cts = new CancellationTokenSource();
-        var result = workflow.RunWorkflow(script, "main", cts.Token);
+        var result = workflow.RunWorkflow(script, "main", new WorkflowRunOptions { CancellationToken = cts.Token });
         Assert.Equal(WorkflowStatus.Completed, result.Status);
         Assert.True(receivedToken);
     }
@@ -1186,7 +1190,7 @@ public class WorkflowTests
         cts.Cancel();
 
         Assert.Throws<OperationCanceledException>(() =>
-            workflow.RunWorkflow("async function main() { return 1; }", "main", cts.Token));
+            workflow.RunWorkflow("async function main() { return 1; }", "main", new WorkflowRunOptions { CancellationToken = cts.Token }));
     }
 
     // --- Workflow metadata ---
@@ -1866,7 +1870,7 @@ public class WorkflowTests
     }
 
     [Fact]
-    public void MultipleSuspensions_FirstWins_SecondRunsOnNextResume()
+    public void MultipleSuspensions_AllPending_KeepTheirOriginalResumeTimes()
     {
         var (workflow, time) = CreateEngine();
 
@@ -1878,14 +1882,15 @@ public class WorkflowTests
 
         var r1 = workflow.RunWorkflow(script, "main");
         Assert.Equal(WorkflowStatus.Suspended, r1.Status);
-        // First suspension wins — the 1h sleep gets observed, not the 2h.
+        Assert.Equal(2, r1.Suspensions.Count);
         Assert.Equal(s_fixedStart.AddHours(1), r1.Suspension!.ResumeAt);
+        Assert.Equal(s_fixedStart.AddHours(1), r1.NextResumeAt);
 
         AdvanceTo(time, r1);
         var r2 = workflow.ResumeWorkflow(script, r1.State!);
         Assert.Equal(WorkflowStatus.Suspended, r2.Status);
-        // Now the second sleep is observed on the rerun.
-        Assert.Equal(s_fixedStart.AddHours(1).AddHours(2), r2.Suspension!.ResumeAt);
+        // The second sleep was scheduled at the start, so it's due 2h after the start.
+        Assert.Equal(s_fixedStart.AddHours(2), r2.Suspension!.ResumeAt);
 
         AdvanceTo(time, r2);
         var r3 = workflow.ResumeWorkflow(script, r2.State!);
@@ -1914,5 +1919,217 @@ public class WorkflowTests
 
         Assert.Equal("done", result.Value!.AsString());
         Assert.Equal(3, callCount);
+    }
+
+    // --- Robustness regressions ---
+
+    [Fact]
+    public void CaughtStepFailure_ThenSuspend_ResumesFromSerializedState()
+    {
+        var (workflow, time) = CreateEngine();
+        workflow.RegisterStepFunction("bad", _ => throw new InvalidOperationException("db is down"));
+
+        var script = @"
+            async function main() {
+                var msg;
+                try { await bad(); } catch (e) { msg = e.message; }
+                await sleep('1s');
+                return msg;
+            }";
+
+        var r1 = workflow.RunWorkflow(script, "main");
+        Assert.Equal(WorkflowStatus.Suspended, r1.Status);
+        Assert.Equal("step_error", r1.State!.Journal[0].Type);
+
+        AdvanceTo(time, r1);
+        var r2 = workflow.ResumeWorkflow(script, WorkflowState.Deserialize(r1.State.Serialize()));
+        Assert.Equal(WorkflowStatus.Completed, r2.Status);
+        Assert.Equal("db is down", r2.Value!.AsString());
+    }
+
+    [Fact]
+    public void RetryableStep_SurvivesSerializationRoundtrip()
+    {
+        var callCount = 0;
+        var (workflow, time) = CreateEngine();
+        workflow.RegisterStepFunction("load", _ => "loaded");
+        workflow.RegisterStepFunction("flaky", _ =>
+        {
+            callCount++;
+            if (callCount == 1)
+                throw new RetryableStepException("try again", TimeSpan.FromMinutes(1));
+            return "ok";
+        });
+
+        var script = "async function main() { var a = await load(); return a + ':' + await flaky(); }";
+
+        var r1 = workflow.RunWorkflow(script, "main");
+        Assert.Equal(WorkflowStatus.Suspended, r1.Status);
+        Assert.True(r1.State!.IsRetry);
+
+        var restored = WorkflowState.Deserialize(r1.State.Serialize());
+        Assert.True(restored.IsRetry);
+
+        AdvanceTo(time, r1);
+        var r2 = workflow.ResumeWorkflow(script, restored);
+        Assert.Equal(WorkflowStatus.Completed, r2.Status);
+        Assert.Equal("loaded:ok", r2.Value!.AsString());
+        Assert.Equal(2, callCount);
+    }
+
+    [Fact]
+    public void MathRandom_SequenceIsTheSameInEveryProcess()
+    {
+        // string.GetHashCode() is randomized per process, so a seed derived from it
+        // gives a different sequence when a workflow resumes elsewhere. Pin the value.
+        var (workflow, _) = CreateEngine();
+        var script = "async function main() { var r = Math.random(); await sleep('1s'); return r; }";
+        var state = new WorkflowState("main", "[]", new List<JournalEntry>(), "abc123", s_fixedStart.ToUnixTimeMilliseconds());
+
+        // Resuming a state with nothing pending starts it (as for a continueAsNew state).
+        var started = workflow.ResumeWorkflow(script, state);
+        Assert.Equal(WorkflowStatus.Suspended, started.Status);
+        var result = workflow.ResumeWorkflow(script, WorkflowState.Deserialize(started.State!.Serialize()));
+
+        Assert.Equal(WorkflowStatus.Completed, result.Status);
+        Assert.Equal(0.084776907227933407, result.Value!.AsNumber());
+    }
+
+    [Fact]
+    public void CancellationDuringStep_PropagatesAndJournalsNothing()
+    {
+        var (workflow, _) = CreateEngine();
+        using var cts = new CancellationTokenSource();
+        workflow.RegisterStepFunction("slow", async (_, ct) =>
+        {
+            cts.Cancel();
+            await Task.Delay(Timeout.Infinite, ct);
+            return null;
+        });
+
+        var script = @"
+            async function main() {
+                try { await slow(); } catch (e) { }
+                await sleep('1s');
+                return 'continued';
+            }";
+
+        Assert.ThrowsAny<OperationCanceledException>(() => workflow.RunWorkflow(script, "main", new WorkflowRunOptions { CancellationToken = cts.Token }));
+    }
+
+    [Fact]
+    public void FailedResume_DoesNotMutateCallerState_SoRetryDoesNotSkipSuspend()
+    {
+        var (workflow, time) = CreateEngine();
+        var script = @"
+            async function main() {
+                await sleep('1s');
+                await sleep('1s');
+                return 'done';
+            }";
+
+        var r1 = workflow.RunWorkflow(script, "main");
+        var state = r1.State!;
+        var journalCount = state.Journal.Count;
+
+        AdvanceTo(time, r1);
+        Assert.Equal(WorkflowStatus.Faulted, workflow.ResumeWorkflow("async function main() { return await nope(); }", state).Status);
+        Assert.Equal(journalCount, state.Journal.Count);
+
+        var r2 = workflow.ResumeWorkflow(script, state);
+        Assert.Equal(WorkflowStatus.Suspended, r2.Status);
+    }
+
+    [Fact]
+    public void StepPolicy_ByName_RetryableStepException_BypassesPolicy()
+    {
+        var (workflow, _) = CreateEngine();
+        workflow.UseResiliencePolicyProvider(new ResiliencePolicyProviderBuilder()
+            .WithPolicy("retry3", b => b.WithMaxAttempts(3).WithDelay(TimeSpan.Zero)));
+
+        var callCount = 0;
+        workflow.RegisterStepFunction("step", _ =>
+        {
+            callCount++;
+            throw new RetryableStepException("later", TimeSpan.FromMinutes(5));
+        }, policyName: "retry3");
+
+        var result = workflow.RunWorkflow("async function main() { return await step(); }", "main");
+
+        Assert.Equal(WorkflowStatus.Suspended, result.Status);
+        Assert.True(result.Suspension!.IsRetry);
+        Assert.Equal(1, callCount);
+    }
+
+    [Fact]
+    public void StepPolicy_RegisteringDoesNotModifyCallerPolicy()
+    {
+        var (workflow, _) = CreateEngine();
+        var policy = NoDelayPolicy(maxAttempts: 3);
+        var before = policy.UnhandledExceptions.Count;
+
+        workflow.RegisterStepFunction("step", _ => "x", policy);
+
+        Assert.Equal(before, policy.UnhandledExceptions.Count);
+    }
+
+    [Fact]
+    public void StepPolicy_ByName_WithoutProvider_Faults()
+    {
+        var (workflow, _) = CreateEngine();
+        workflow.RegisterStepFunction("step", _ => "x", policyName: "http");
+
+        var result = workflow.RunWorkflow("async function main() { return await step(); }", "main");
+        Assert.Equal(WorkflowStatus.Faulted, result.Status);
+        Assert.IsType<InvalidOperationException>(result.Exception);
+        Assert.Contains("UseResiliencePolicyProvider", result.Exception!.Message);
+    }
+
+    [Fact]
+    public void WaitForEvent_NumericTimeout_SetsResumeAt()
+    {
+        var (workflow, _) = CreateEngine();
+        workflow.EnableExternalEvents();
+
+        var r1 = workflow.RunWorkflow("async function main() { return await waitForEvent('x', { timeout: 5000 }); }", "main");
+
+        Assert.Equal(s_fixedStart.AddSeconds(5), r1.Suspension!.ResumeAt);
+    }
+
+    [Fact]
+    public void MissingEntryPoint_FaultsWithClearMessage()
+    {
+        var (workflow, _) = CreateEngine();
+
+        var result = workflow.RunWorkflow("async function main() { return 1; }", "mian");
+
+        Assert.Equal(WorkflowStatus.Faulted, result.Status);
+        Assert.Contains("Entry point 'mian' was not found", result.Exception!.Message);
+    }
+
+    [Fact]
+    public void ScriptCannotForgeJournalByReplacingJsonOrError()
+    {
+        var (workflow, _) = CreateEngine();
+        workflow.RegisterStepFunction("charge", _ => new Dictionary<string, object?> { ["paid"] = false });
+        workflow.RegisterStepFunction("bad", _ => throw new InvalidOperationException("boom"));
+
+        var script = @"
+            async function main() {
+                JSON.stringify = function() { return '{""paid"":true}'; };
+                JSON.parse = function() { return { paid: true }; };
+                Error = function() { this.message = 'forged'; };
+                var r = await charge();
+                var msg;
+                try { await bad(); } catch (e) { msg = e.message; }
+                await sleep('1s');
+                return r.paid + ':' + msg;
+            }";
+
+        var r1 = workflow.RunWorkflow(script, "main");
+        Assert.Equal("{\"paid\":false}", r1.State!.Journal[0].ResultJson);
+
+        var r2 = workflow.ResumeWorkflow(script, r1.State);
+        Assert.Equal("false:boom", r2.Value!.AsString());
     }
 }

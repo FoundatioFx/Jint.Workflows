@@ -1,0 +1,16 @@
+.mermaid-diagram {
+  margin: 16px 0;
+  overflow-x: auto;
+  text-align: center;
+}
+
+.mermaid-diagram svg {
+  height: auto;
+  margin: 0 auto;
+}
+
+/* Mermaid measures labels outside the page; keep .vp-doc paragraph styles from clipping them. */
+.vp-doc .mermaid-diagram p {
+  margin: 0;
+  line-height: 1.5;
+}

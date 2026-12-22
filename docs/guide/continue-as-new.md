@@ -30,7 +30,21 @@ if (result.Status == WorkflowStatus.ContinuedAsNew)
     // new ArgumentsJson from the continueAsNew(...) call.
     scheduler.Schedule(result.State!);
 }
+
+// Later: resuming a continueAsNew state starts the next run.
+var next = workflow.ResumeWorkflow(script, state);
 ```
+
+## The chain of runs
+
+```mermaid
+flowchart TD
+    A["Run 1<br/>journal grows"] -- "continueAsNew(cursor2)" --> B["Run 2<br/>empty journal"]
+    B -- "continueAsNew(cursor3)" --> C["Run 3<br/>empty journal"]
+    C -- "return 'done'" --> D(["Completed"])
+```
+
+Each arrow is a `ContinuedAsNew` result. Your app saves the new state and resumes it, which starts the next run with the arguments passed to `continueAsNew`. Every run replays only its own journal, so replay cost stays flat no matter how long the chain gets.
 
 ## Tracing across continuations
 

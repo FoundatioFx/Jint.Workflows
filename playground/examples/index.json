@@ -1,0 +1,47 @@
+[
+  {
+    "id": "hello",
+    "name": "Hello, durable world",
+    "file": "hello.js",
+    "args": ["user_42"],
+    "description": "A step, a timer and an event. Watch the run suspend, save its state and replay.",
+    "events": { "favorite-color": "\"teal\"" }
+  },
+  {
+    "id": "ai-approval",
+    "name": "AI reply with human approval",
+    "file": "ai-approval.js",
+    "args": [{ "customer": "ada@example.com", "message": "Where is my order? It's a week late." }],
+    "description": "An LLM drafts, a person approves, then it's sent. Escalates after 3 days.",
+    "events": { "review": "{ \"approved\": true }" }
+  },
+  {
+    "id": "drip",
+    "name": "Onboarding drip emails",
+    "file": "drip.js",
+    "args": ["user_42"],
+    "description": "A week of emails with timers in between. Try the argument \"user_active\"."
+  },
+  {
+    "id": "retries",
+    "name": "Durable retries",
+    "file": "retries.js",
+    "args": [{ "customerId": "cus_123", "email": "ada@example.com", "amountCents": 4900 }],
+    "description": "A step fails twice and is retried minutes later. The receipt is sent once."
+  },
+  {
+    "id": "agent",
+    "name": "AI agent patterns",
+    "file": "agent.js",
+    "args": [{ "orderId": "ORD-1001", "customer": "ada@example.com", "message": "My order is late. Can I get a refund?" }],
+    "description": "Routing, parallel steps, an evaluate-and-revise loop, and human approval.",
+    "events": { "approve-refund": "true" }
+  },
+  {
+    "id": "daily-digest",
+    "name": "Daily digest (continueAsNew)",
+    "file": "daily-digest.js",
+    "args": ["dotnet"],
+    "description": "Runs every day, forever, starting a fresh run each day so the journal stays small."
+  }
+]

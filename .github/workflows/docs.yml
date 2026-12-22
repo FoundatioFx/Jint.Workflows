@@ -11,30 +11,36 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  deploy-docs:
+  build-docs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
-      pages: write
-      id-token: write
-
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
+      pages: read
 
     steps:
     - name: Checkout
-      uses: actions/checkout@v6
+      uses: actions/checkout@v7
       with:
         fetch-depth: 0
 
     - name: Setup Node.js
-      uses: actions/setup-node@v6
+      uses: actions/setup-node@v7
       with:
         node-version: 24
 
+    - name: Setup .NET
+      uses: actions/setup-dotnet@v5
+      with:
+        dotnet-version: 10.0.x
+
     - name: Install dependencies
-      run: npm install
+      run: npm ci
+      working-directory: docs
+
+    # Jint.Workflows compiled to WebAssembly plus the Monaco page, into docs/public/playground/.
+    # --check drives every example through the published runtime before the site is built.
+    - name: Build the playground
+      run: npm run playground:build -- --check
       working-directory: docs
 
     - name: Build documentation
@@ -51,6 +57,20 @@ jobs:
       with:
         path: docs/.vitepress/dist
 
+  # A separate job, as in the deploy-pages docs: deploying in the job that uploaded the
+  # artifact can run before the artifact is listed ("No artifacts named github-pages").
+  deploy-docs:
+    needs: build-docs
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+
+    steps:
     - name: Deploy to GitHub Pages
       id: deployment
       uses: actions/deploy-pages@v5

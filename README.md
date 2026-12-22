@@ -7,22 +7,78 @@
 [![feedz.io](https://img.shields.io/endpoint?url=https%3A%2F%2Ff.feedz.io%2Ffoundatio%2Ffoundatio%2Fshield%2FJint.Workflows%2Flatest)](https://f.feedz.io/foundatio/foundatio/packages/Jint.Workflows/latest/download)
 [![Discord](https://img.shields.io/discord/715744504891703319)](https://discord.gg/6HxgFCx)
 
-Durable JavaScript workflows for .NET using [Jint](https://github.com/sebastienros/jint). Write long-running orchestration logic as async JavaScript, suspend execution at any `await`, serialize the state, and resume later — potentially days later, in a different process. Uses deterministic replay on top of Jint's public API, with zero engine modifications.
+**Durable workflows and AI agents for .NET.** Write the process as plain async JavaScript. Wait days for a person to approve, retry a flaky API, call an LLM once and never pay for it twice. It's a library on top of [Jint](https://github.com/sebastienros/jint), not a platform: your app keeps the state as JSON and resumes it when it's time.
 
-Influenced by Vercel's [Workflow SDK](https://workflow-sdk.dev/), adapted for the .NET / Jint environment.
+**[▶ Try it in the playground](https://workflow.foundatio.dev/playground/)** · **[Visual designer](https://workflow.foundatio.dev/playground/designer/)** · **[Examples](https://workflow.foundatio.dev/examples/)** · **[Docs](https://workflow.foundatio.dev/)**
+
+## 🤖 An AI workflow in a few lines
+
+An LLM drafts a support reply, a person approves it, then it's sent. If nobody reviews it in three days, it escalates.
+
+```javascript
+async function main(ticket) {
+    const category = await classify(ticket.message, ['shipping', 'billing', 'technical']);
+    const draft = await askLLM(`Draft a reply to this ${category} question: "${ticket.message}"`);
+    await notifySlack('#support', `Review the reply to ${ticket.customer}:\n${draft}`);
+
+    try {
+        const review = await waitForEvent('review', { timeout: '3d' });
+        if (!review.approved) return { status: 'rejected', note: review.note };
+
+        const email = await sendEmail(ticket.customer, 'Re: your question', review.edits ?? draft);
+        return { status: 'sent', emailId: email.id };
+    } catch (err) {
+        if (err.name !== 'TimeoutError') throw err;
+        await notifySlack('#support-leads', `Nobody reviewed the reply to ${ticket.customer} in 3 days.`);
+        return { status: 'escalated' };
+    }
+}
+```
+
+```csharp
+var workflow = new WorkflowEngine().EnableExternalEvents();
+workflow.RegisterStepFunction("classify", async (args, ct) => await ai.ClassifyAsync((string)args[0]!, (object[])args[1]!, ct));
+workflow.RegisterStepFunction("askLLM", async (args, ct) => await ai.CompleteAsync((string)args[0]!, ct));
+workflow.RegisterStepFunction("notifySlack", async (args, ct) => await slack.PostAsync((string)args[0]!, (string)args[1]!, ct));
+workflow.RegisterStepFunction("sendEmail", async (args, ct) => await email.SendAsync((string)args[0]!, (string)args[1]!, (string)args[2]!, ct));
+
+// Runs until the script waits for the review, then hands you the state.
+var result = await workflow.RunWorkflowAsync(script, "main", ticket);
+await db.SaveAsync(ticket.Id, result.State!.Serialize(), result.NextResumeAt);
+
+// Days later, in any process, when the reviewer clicks Approve:
+var state = WorkflowState.Deserialize(await db.LoadAsync(ticket.Id));
+var done = await workflow.RaiseEventAsync(script, state, "review", new { approved = true });
+// done.Status == WorkflowStatus.Completed. classify and askLLM did not run again.
+```
+
+Nothing runs while the workflow waits: it's a small JSON document in your database. Resuming replays the journal, so the LLM calls that already finished come back from the saved results instead of running (and costing) again.
 
 ## ✨ Features
 
-- 💾 **Tiny, portable state** — serialized state is a compact JSON journal of results; store it anywhere
-- ⏳ **Suspend for days** — pause at any `await`, persist, resume in a different process
-- 🔁 **Deterministic replay** — `Date.now()`, `new Date()`, `Math.random()` overridden for stable replays
-- 🛡️ **Journaled side effects** — step functions execute once and replay from cache
-- 🩹 **Policy-based retries** — attach Foundatio.Resilience policies for in-process retry, or throw `RetryableStepException` for durable cross-restart retries
-- 🌐 **Browser-compatible `fetch`** — opt-in WHATWG `fetch` with `.json()`, `.text()`, `.clone()`
-- 📣 **Named external events** — `waitForEvent('name')` single or multi-event, with timeout support
-- 🔀 **Fan-out/fan-in** — `Promise.all` and `Promise.race` over steps and suspends
-- ♾️ **Continue As New** — restart with a fresh journal to avoid unbounded growth
-- 🛠️ **Journal compatibility check** — script drift fails fast with a clear diagnostic
+**For AI agents**
+
+- 🤖 **Agent patterns are plain code**: routing, parallel calls with `Promise.all`, evaluate-and-revise loops and human approval are ordinary `if`, `for` and `await`. No graph DSL to learn. See [AI Agents](https://workflow.foundatio.dev/guide/ai-agents).
+- 💸 **LLM calls run once**: step results are journaled, so a resume or a crash never repeats a finished call.
+- 🧑‍⚖️ **Human in the loop**: `waitForEvent('review', { timeout: '3d' })` waits minutes or days for a person, without holding a thread or a process.
+- 🩹 **Durable retries**: retry rate limits in-process with Foundatio.Resilience policies, or throw `RetryableStepException` to try again hours later, across restarts.
+- 🔑 **Idempotency keys**: `StepContext.Current.StepId` is stable across retries and replays, so a repeated call has no extra effect.
+
+**For durable workflows**
+
+- ⏳ **Suspend for days**: pause at any `await`, save the state, resume in a different process.
+- 💾 **Tiny, portable state**: a compact JSON journal of results that you store anywhere.
+- 🔁 **Deterministic replay**: `Date.now()`, `new Date()` and `Math.random()` return the same values every time.
+- 🛠️ **Safe script changes**: an edit that doesn't fit an in-flight run fails fast, and `ReplayWorkflow` checks saved states against a new script in CI.
+- ♾️ **Continue As New**: restart with a fresh journal so long-running loops don't grow forever.
+- ⚡ **Async API**: `RunWorkflowAsync` and friends wait on I/O without blocking threads.
+- 🧩 **A visual designer, if you want one**: build workflows and scripts as a diagram that writes plain JavaScript or TypeScript, and watch a run move through it live. See [Visual Designer](https://workflow.foundatio.dev/guide/visual-designer).
+
+**For scripts you don't trust**
+
+- 🚧 **Built for tenant scripts**: interpreter and state size limits, and safe error messages.
+- 🌐 **Opt-in `fetch`**: WHATWG `fetch` with a host allow-list, redirect checks, size caps and a public-network-only handler.
+- 📦 **Embedded, not a platform**: one NuGet package. No server, queue or worker fleet. Works in trimmed and Native AOT apps.
 
 ## 🚀 Get Started
 
@@ -53,12 +109,17 @@ var result = workflow.RunWorkflow(script, "processOrder", "ORD-001");
 var json = result.State!.Serialize();  // persist anywhere
 
 // ... 3 days later, in a different process
-var resumed = workflow.ResumeWorkflow(script, json);
+var resumed = workflow.ResumeWorkflow(script, WorkflowState.Deserialize(json));
 ```
 
-**👉 [Getting Started Guide](https://workflow.foundatio.dev/guide/getting-started)** — step-by-step setup, step functions, suspend functions, and replay.
+**👉 [Getting Started Guide](https://workflow.foundatio.dev/guide/getting-started)**: step functions, suspend functions and replay, step by step.
 
 **📖 [Complete Documentation](https://workflow.foundatio.dev/)**
+
+## 🧠 Using with AI assistants
+
+- [`llms.txt`](https://workflow.foundatio.dev/llms.txt) and [`llms-full.txt`](https://workflow.foundatio.dev/llms-full.txt): the docs in a form coding assistants can read. Every page also has a Markdown version.
+- [AGENTS.md snippet](https://workflow.foundatio.dev/guide/ai-assistants): rules to paste into `AGENTS.md`, `CLAUDE.md` or `.github/copilot-instructions.md`, so assistants write scripts that replay correctly.
 
 ## 📦 CI Packages (Feedz)
 
@@ -98,4 +159,4 @@ Contributions are welcome! See the [documentation](https://workflow.foundatio.de
 
 ## 📄 License
 
-Apache-2.0 License
+[Apache-2.0](LICENSE.txt)

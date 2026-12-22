@@ -1,0 +1,380 @@
+import { expect, test, type Page } from '@playwright/test';
+
+const url = '/playground/designer/';
+
+async function open(page: Page, template = 'support-approval', lang?: 'javascript' | 'typescript') {
+    await page.goto(`${url}#template=${template}${lang ? `&lang=${lang}` : ''}`);
+    await expect(page.locator('.card').first()).toBeVisible();
+}
+
+const card = (page: Page, title: string) => page.locator('.card', { has: page.locator('.card-title', { hasText: title }) });
+
+async function startRun(page: Page, options: { auto?: boolean; speed?: string } = {}) {
+    await expect(page.locator('.run-button')).toBeEnabled({ timeout: 30_000 });
+    await page.locator('.run-button').click();
+    const dialog = page.locator('.run-dialog');
+    await expect(dialog).toBeVisible();
+    await dialog.getByLabel('Speed').selectOption(options.speed ?? '0.5');
+    const auto = dialog.getByLabel('Skip waits automatically');
+    if (await auto.count()) await auto.setChecked(options.auto ?? false);
+    await dialog.getByRole('button', { name: 'Start the run' }).click();
+}
+
+test('a first visit offers templates, and picking one draws it', async ({ page }) => {
+    await page.goto(url);
+    const gallery = page.locator('.gallery');
+    await expect(gallery).toBeVisible();
+    await gallery.getByRole('button', { name: /Score a sales lead/ }).click();
+    await expect(gallery).toBeHidden();
+    await expect(page.locator('.mode-badge')).toHaveText('Script · JavaScript');
+    await expect(card(page, 'Set score').first()).toBeVisible();
+    await expect(page.locator('.doc-title')).toHaveValue('Score a sales lead');
+});
+
+test('adds a step with the + menu and fills it in with data from earlier steps', async ({ page }) => {
+    await open(page);
+    await page.locator('.slot').nth(1).click();
+    const menu = page.locator('.add-menu');
+    await menu.getByPlaceholder('Search steps…').fill('email');
+    await menu.getByPlaceholder('Search steps…').press('Enter');
+    const inspector = page.locator('.side .inspector');
+    await expect(inspector.locator('h2')).toHaveText('Send an email');
+    // New steps flag what they still need.
+    await expect(page.locator('.problems-pill')).toContainText('to fix');
+    await expect(card(page, 'Send an email').first()).toHaveClass(/has-error/);
+
+    await inspector.getByLabel('Insert data into To').click();
+    const picker = page.locator('.picker');
+    await expect(picker).toBeVisible();
+    await picker.getByPlaceholder('Search data…').fill('customer');
+    await picker.getByPlaceholder('Search data…').press('Enter');
+    await inspector.getByRole('textbox', { name: 'Subject' }).fill('Thanks!');
+    await inspector.getByRole('textbox', { name: 'Message' }).fill('We got your message.');
+    const added = card(page, 'Send an email').first();
+    await expect(added.locator('.card-summary')).toContainText('ticket.customer');
+    await expect(added).not.toHaveClass(/has-error/);
+    await expect(page.locator('.problems-pill')).toBeHidden();
+});
+
+test('deletes, undoes and redoes from the keyboard', async ({ page }) => {
+    await open(page);
+    const slack = card(page, 'Post to Slack').first();
+    await slack.click();
+    await page.keyboard.press('Delete');
+    await expect(card(page, 'Post to Slack')).toHaveCount(1);
+    await page.keyboard.press('Control+z');
+    await expect(card(page, 'Post to Slack')).toHaveCount(2);
+    await page.keyboard.press('Control+Shift+z');
+    await expect(card(page, 'Post to Slack')).toHaveCount(1);
+    // Arrow keys walk the steps.
+    await card(page, 'Classify text').click();
+    await page.keyboard.press('ArrowDown');
+    await expect(card(page, 'Ask AI')).toHaveClass(/selected/);
+});
+
+test('drags a step from the toolbox onto the flow', async ({ page }) => {
+    await open(page);
+    const before = await page.locator('.card').count();
+    await page.locator('.toolbox .step-item', { has: page.locator('.step-label', { hasText: /^Wait$/ }) }).dragTo(page.locator('.slot').nth(2));
+    await expect(page.locator('.card')).toHaveCount(before + 1);
+    await expect(page.locator('.card.kind-wait')).toBeVisible();
+});
+
+test('the code view follows the diagram, and the diagram follows the code', async ({ page }) => {
+    await open(page);
+    await page.getByRole('button', { name: 'Code' }).click();
+    const editor = page.locator('.code-editor .monaco-editor');
+    await expect(editor).toBeVisible();
+    await expect(page.locator('.code-editor .view-lines')).toContainText('await classify(ticket.message');
+
+    // Edit the code: add a log line at the top of main.
+    await page.locator('.code-editor .view-line', { hasText: 'async function main(ticket) {' }).click();
+    await page.keyboard.press('End');
+    await page.keyboard.press('Enter');
+    await page.keyboard.type("console.log('hello from the code');");
+    await expect(page.locator('.code-note')).toHaveText(/Diagram updated/);
+    await expect(card(page, 'Write to the log')).toBeVisible();
+
+    // A mistake keeps the diagram and says why.
+    await page.keyboard.type(' ===');
+    await expect(page.locator('.code-note')).toHaveText(/updates when the code is valid/);
+    await expect(card(page, 'Write to the log')).toBeVisible();
+});
+
+test('runs the approval workflow, waits for the event, and shows the path it took', async ({ page }) => {
+    await open(page);
+    await startRun(page);
+    const waiting = card(page, 'Wait for “review”');
+    await expect(waiting).toHaveClass(/status-waiting/);
+    await expect(page.locator('.status-pill')).toHaveText(/Waiting for “review”/);
+    await expect(card(page, 'Classify text')).toHaveClass(/visited/);
+    expect(await page.locator('.edge.taken').count()).toBeGreaterThan(3);
+
+    const bubble = page.locator('.bubble.waiting');
+    await expect(bubble).toContainText('Waiting for “review”');
+    await bubble.getByRole('button', { name: 'Send it' }).click();
+    await expect(page.locator('.status-pill')).toHaveText(/Finished/);
+    await expect(card(page, 'Send an email')).toHaveClass(/visited/);
+    await expect(page.locator('.io.result')).toContainText('"sent"');
+    // The timeout branch didn't run.
+    await expect(page.locator('.card', { hasText: '#support-leads' })).toHaveClass(/unvisited/);
+
+    // A step's inputs and outputs, from the activity list (which also brings the card into view).
+    await page.locator('.activity .event .link', { hasText: 'Ask AI' }).first().click();
+    await expect(card(page, 'Ask AI')).toBeInViewport();
+    await expect(page.locator('.run-body')).toContainText('It was given');
+    await expect(page.locator('.run-body')).toContainText('Draft a reply to this shipping question');
+    await expect(page.locator('.run-body')).toContainText('From the journal');
+
+    await page.getByRole('button', { name: 'Back to editing' }).click();
+    await expect(page.locator('.card.visited')).toHaveCount(0);
+    await expect(page.locator('.toolbox')).toBeVisible();
+});
+
+test('lets the event time out and takes the other path', async ({ page }) => {
+    await open(page);
+    await startRun(page);
+    await page.locator('.bubble.waiting').getByRole('button', { name: 'Let it time out' }).click();
+    await expect(page.locator('.status-pill')).toHaveText(/Finished/);
+    await expect(page.locator('.card', { hasText: '#support-leads' })).toHaveClass(/visited/);
+    await expect(page.locator('.io.result')).toContainText('escalated');
+});
+
+test('plays a week of waits through on its own', async ({ page }) => {
+    await open(page, 'drip');
+    await startRun(page, { auto: true });
+    await expect(page.locator('.countdown')).toBeVisible();
+    await expect(page.locator('.status-pill')).toHaveText(/Finished/, { timeout: 30_000 });
+    await expect(page.locator('.activation')).toHaveCount(3);
+    await expect(page.locator('.io.result')).toContainText('drip complete');
+});
+
+test('retries a failing step until it works', async ({ page }) => {
+    await open(page, 'retries');
+    await startRun(page);
+    const charge = card(page, 'Charge a card');
+    await expect(charge).toHaveClass(/status-waiting/);
+    await page.locator('.bubble.waiting').getByRole('button', { name: /Retry now/ }).click();
+    await expect(charge).toHaveClass(/status-waiting/);
+    await page.locator('.bubble.waiting').getByRole('button', { name: /Retry now/ }).click();
+    await expect(page.locator('.status-pill')).toHaveText(/Finished/);
+});
+
+test('runs a TypeScript script and shows its result', async ({ page }) => {
+    await open(page, 'shipping-quote');
+    await startRun(page);
+    await expect(page.locator('.status-pill')).toHaveText(/Finished/);
+    await expect(page.locator('.io.result')).toContainText('"total": 53.5');
+    // Loops show how many times they ran.
+    await expect(card(page, 'Set subtotal').nth(1).locator('.card-status')).toContainText('×2');
+});
+
+test('shows where a script failed', async ({ page }) => {
+    await open(page, 'lead-score');
+    await card(page, 'Set score').first().click();
+    await page.locator('.slot').nth(2).click();
+    await page.locator('.add-menu').getByPlaceholder('Search steps…').fill('fail');
+    await page.locator('.add-menu').getByPlaceholder('Search steps…').press('Enter');
+    await startRun(page);
+    await expect(page.locator('.status-pill')).toHaveText(/Failed/);
+    await expect(page.locator('.card.kind-fail')).toHaveClass(/status-failed/);
+    await expect(page.locator('.bubble.failed')).toContainText('Something went wrong');
+});
+
+test('opens the playground examples from their code', async ({ page }) => {
+    await page.goto(url);
+    await page.locator('.gallery summary').click();
+    await page.locator('.example-row', { hasText: 'AI agent patterns' }).click();
+    await expect(page.locator('.card.kind-parallel')).toBeVisible();
+    await expect(page.locator('.card.kind-repeat')).toBeVisible();
+    await expect(page.locator('.card.kind-code')).toHaveCount(0);
+});
+
+test('a share link opens the same design', async ({ page, context, browser }) => {
+    await open(page, 'triage', 'typescript');
+    await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+    await page.locator('.doc-title').fill('My triage');
+    await page.getByRole('button', { name: 'Share' }).click();
+    await expect(page.locator('.toast')).toContainText('Link copied');
+    const link = await page.evaluate(() => navigator.clipboard.readText());
+    expect(link).toMatch(/#d=/);
+    // Someone else's browser: nothing saved there.
+    const elsewhere = await browser.newContext();
+    const other = await elsewhere.newPage();
+    await other.goto(link);
+    await expect(other.locator('.doc-title')).toHaveValue('My triage');
+    await expect(other.locator('.card.kind-switch')).toBeVisible();
+    await expect(other.locator('.mode-badge')).toHaveText('Workflow · TypeScript');
+    await elsewhere.close();
+});
+
+test('remembers the design in this browser', async ({ page }) => {
+    await open(page, 'newsletter');
+    await page.locator('.doc-title').fill('Kept');
+    await page.waitForTimeout(600);
+    await page.goto(url);
+    await expect(page.locator('.doc-title')).toHaveValue('Kept');
+    await expect(page.locator('.gallery')).toBeHidden();
+});
+
+test('picks a saved run back up from its state, and spots a design that no longer fits it', async ({ page, context }) => {
+    await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+    await open(page);
+    await startRun(page);
+    await expect(page.locator('.status-pill')).toHaveText(/Waiting for “review”/);
+    await page.getByRole('button', { name: 'Copy saved state' }).click();
+    const state = await page.evaluate(() => navigator.clipboard.readText());
+    expect(JSON.parse(state).journal.length).toBeGreaterThan(2);
+    await page.getByRole('button', { name: 'Back to editing' }).click();
+
+    // A fresh look at the saved run: replayed, nothing runs again, and it's waiting where it was.
+    await page.locator('.run-button').click();
+    await page.locator('.saved-run summary').click();
+    await page.getByLabel('Saved state').fill(state);
+    await page.getByRole('button', { name: 'Open the saved run' }).click();
+    await expect(page.locator('.status-pill')).toHaveText(/Waiting for “review”/);
+    await expect(card(page, 'Classify text')).toHaveClass(/replayed/);
+    await expect(card(page, 'Wait for “review”')).toHaveClass(/status-waiting/);
+    await page.locator('.bubble.waiting').getByRole('button', { name: 'Send it' }).click();
+    await expect(page.locator('.status-pill')).toHaveText(/Finished/);
+    await page.getByRole('button', { name: 'Back to editing' }).click();
+
+    // Change the design so it no longer matches the saved run.
+    await page.locator('.zoom-controls').getByRole('button', { name: 'Fit' }).click();
+    await page.locator('.card', { hasText: '“#support”' }).click();
+    await page.keyboard.press('Delete');
+    await page.locator('.run-button').click();
+    await page.locator('.saved-run summary').click();
+    await page.getByLabel('Saved state').fill(state);
+    await page.getByRole('button', { name: 'Open the saved run' }).click();
+    await expect(page.locator('.status-pill')).toHaveText(/Failed/);
+    await expect(page.locator('.io.error')).toContainText(/journal|expected/i);
+});
+
+test('the playground opens its script in the designer', async ({ page }) => {
+    await page.goto('/playground/#example=agent');
+    await expect(page.locator('#open-designer')).toBeVisible();
+    await page.locator('#open-designer').click();
+    await expect(page).toHaveURL(/\/designer\//);
+    await expect(page.locator('.doc-title')).toHaveValue('AI agent patterns');
+    await expect(page.locator('.card.kind-parallel')).toBeVisible();
+    await expect(page.locator('.card.kind-code')).toHaveCount(0);
+});
+
+test('a workflow opens in the playground as code', async ({ page }) => {
+    await open(page, 'drip');
+    await page.getByRole('link', { name: 'Playground' }).click();
+    await expect(page).toHaveURL(/\/playground\/#code=/);
+    await expect(page.locator('.view-lines')).toContainText("await sendEmail(user.email, 'Welcome aboard'");
+    await expect(page.locator('#input')).toHaveValue(/user_42/);
+});
+
+for (const template of ['shipping-quote', 'lead-score', 'ai-triage-script', 'support-approval', 'agent', 'triage', 'digest']) for (const lang of ['javascript', 'typescript'] as const) {
+    test(`the code for ${template} in ${lang} has no type errors`, async ({ page }) => {
+        await open(page, template, lang);
+        await page.getByRole('button', { name: 'Code', exact: true }).click();
+        await expect(page.locator('.code-editor .view-lines')).toContainText('async function main');
+        const markers = () => page.evaluate(() => (window as unknown as { designerDebug: { markers(): string[] } }).designerDebug.markers());
+        // The TypeScript service checks in a worker. Make sure it's looking: a deliberate mistake shows up...
+        await page.locator('.code-editor .view-line', { hasText: 'async function main' }).click();
+        await page.keyboard.press('End');
+        await page.keyboard.press('Enter');
+        await page.keyboard.insertText(lang === 'typescript' ? 'const check: number = missingName;' : 'const check = missingName;');
+        await expect.poll(markers, { timeout: 30_000 }).toContainEqual(expect.stringContaining('missingName'));
+        // ...and once it's gone (Monaco undoes a word at a time), nothing else is left.
+        for (let i = 0; i < 10; i++) await page.keyboard.press('Control+z');
+        await expect.poll(markers, { timeout: 30_000 }).toEqual([]);
+    });
+}
+
+test('switches a workflow to TypeScript and back, and it still runs', async ({ page }) => {
+    await open(page);
+    const badge = page.locator('.mode-badge');
+    await expect(badge).toHaveText('Workflow · JavaScript');
+    await page.getByRole('button', { name: 'Code', exact: true }).click();
+    const code = page.locator('.code-editor .view-lines');
+    await expect(code).toContainText('@param');
+    await badge.click();
+    await page.locator('.kind-popover').getByRole('button', { name: /TypeScript/ }).click();
+    await expect(badge).toHaveText('Workflow · TypeScript');
+    await expect(code).toContainText('interface Ticket {');
+    const source = () => page.evaluate(() => (window as unknown as { designerDebug: { code(): string } }).designerDebug.code());
+    expect(await source()).toContain("await waitForEvent<{ approved: boolean; note?: string; edits?: string }>('review'");
+    // Same diagram, and it runs as TypeScript.
+    await expect(card(page, 'Wait for “review”')).toBeVisible();
+    await startRun(page);
+    await page.locator('.bubble.waiting').getByRole('button', { name: 'Send it' }).click();
+    await expect(page.locator('.status-pill')).toHaveText(/Finished/);
+    await page.getByRole('button', { name: 'Back to editing' }).click();
+    // Undo switches it back.
+    await page.keyboard.press('Control+z');
+    await expect(badge).toHaveText('Workflow · JavaScript');
+    await expect(code).toContainText('@param');
+});
+
+test('a script can be JavaScript, and a workflow step in a script is flagged', async ({ page }) => {
+    await open(page, 'shipping-quote', 'javascript');
+    await expect(page.locator('.mode-badge')).toHaveText('Script · JavaScript');
+    await startRun(page);
+    await expect(page.locator('.status-pill')).toHaveText(/Finished/);
+    await expect(page.locator('.io.result')).toContainText('"total": 53.5');
+    await page.getByRole('button', { name: 'Back to editing' }).click();
+    // Turning a workflow into a script keeps its steps, and flags the ones that need a workflow.
+    await open(page, 'drip');
+    await page.locator('.mode-badge').click();
+    await page.locator('.kind-popover').getByRole('button', { name: /^Script/ }).click();
+    await expect(page.locator('.mode-badge')).toHaveText('Script · JavaScript');
+    await expect(page.locator('.card.kind-wait').first()).toHaveClass(/has-error/);
+    await expect(page.locator('.toolbox .step-item', { has: page.locator('.step-label', { hasText: /^Wait$/ }) })).toHaveCount(0);
+});
+
+test('the gallery opens templates and blank designs in the language picked', async ({ page }) => {
+    await page.goto(url);
+    const gallery = page.locator('.gallery');
+    await gallery.getByRole('radio', { name: 'TypeScript' }).click();
+    await expect(gallery.getByRole('radio', { name: 'TypeScript' })).toHaveClass(/\bon\b/);
+    await expect(gallery.getByRole('radio', { name: 'JavaScript' })).not.toHaveClass(/\bon\b/);
+    await gallery.getByRole('button', { name: /Blank workflow/ }).click();
+    await expect(page.locator('.mode-badge')).toHaveText('Workflow · TypeScript');
+    // It remembers the choice.
+    await page.getByRole('button', { name: 'New' }).click();
+    await expect(gallery.getByRole('radio', { name: 'TypeScript' })).toHaveAttribute('aria-checked', 'true');
+    await gallery.getByRole('radio', { name: 'JavaScript' }).click();
+    await gallery.getByRole('button', { name: /Score a sales lead/ }).click();
+    await expect(page.locator('.mode-badge')).toHaveText('Script · JavaScript');
+    // Pasted TypeScript is read as TypeScript even when JavaScript is picked.
+    await page.getByRole('button', { name: 'New' }).click();
+    await gallery.locator('summary', { hasText: 'Open hand-written code' }).click();
+    await gallery.locator('.paste-code').fill('async function main(n: number) {\n    return n * 2;\n}');
+    await gallery.getByRole('button', { name: 'Open', exact: true }).click();
+    await expect(page.locator('.mode-badge')).toHaveText('Workflow · TypeScript');
+});
+
+test('a TypeScript workflow opens in the playground as JavaScript', async ({ page }) => {
+    await open(page, 'drip', 'typescript');
+    await page.getByRole('link', { name: 'Playground' }).click();
+    await expect(page).toHaveURL(/\/playground\/#code=/);
+    await expect(page.locator('.view-lines')).toContainText('@param');
+    await expect(page.locator('.view-lines')).not.toContainText('interface ');
+});
+
+test('multiline text keeps its lines exactly, typed or pasted', async ({ page, context }) => {
+    await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+    await open(page);
+    await card(page, 'Post to Slack').first().click();
+    const message = page.locator('.side').getByRole('textbox', { name: 'Message' });
+    await message.click();
+    await page.keyboard.press('Control+a');
+    await page.keyboard.press('Delete');
+    await page.keyboard.type('Line one');
+    await page.keyboard.press('Enter');
+    await page.keyboard.type('Line two');
+    await page.evaluate(() => navigator.clipboard.writeText('\n\nAfter two blank lines'));
+    await page.keyboard.press('Control+v');
+    await page.getByRole('button', { name: 'Code', exact: true }).click();
+    await expect(page.locator('.code-editor .view-lines')).toContainText("'Line one\\nLine two\\n\\nAfter two blank lines'");
+    // Reopening the step shows the same text.
+    await card(page, 'Classify text').click();
+    await card(page, 'Post to Slack').first().click();
+    await expect(page.locator('.side').getByRole('textbox', { name: 'Message' })).toHaveText('Line one\nLine two\n\nAfter two blank lines');
+});
