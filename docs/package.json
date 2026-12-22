@@ -10,9 +10,9 @@
     "playground:build": "node ../playground/build.mjs"
   },
   "devDependencies": {
-    "@types/node": "^24.0.0",
-    "mermaid": "^12.4.1",
-    "vitepress": "^2.0.0-alpha.16",
+    "@types/node": "^26.6.12",
+    "mermaid": "^13.0.0",
+    "vitepress": "^2.0.0-alpha.21",
     "vitepress-plugin-llms": "^1.15.0"
   }
 }

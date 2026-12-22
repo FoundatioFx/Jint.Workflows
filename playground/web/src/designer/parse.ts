@@ -158,7 +158,7 @@ class Reader {
             case 'TSParenthesizedType' as string: return this.tsShape((node as unknown as { typeAnnotation: t.TSType }).typeAnnotation);
             case 'TSTypeReference': {
                 const name = node.typeName.type === 'Identifier' ? node.typeName.name : '';
-                const args = node.typeParameters?.params ?? [];
+                const args = node.typeArguments?.params ?? [];
                 if (name === 'Array' && args.length === 1) return { type: 'array', of: this.tsShape(args[0]) };
                 return this.types.get(name) ?? ANY;
             }
@@ -357,7 +357,7 @@ class Reader {
             timeout = this.value(prop.value as t.Expression);
         }
         let payload: Shape | undefined;
-        const typeArg = (call as t.CallExpression & { typeParameters?: t.TSTypeParameterInstantiation }).typeParameters?.params[0];
+        const typeArg = (call.typeArguments as t.TSTypeParameterInstantiation | null | undefined)?.params[0];
         if (typeArg) payload = this.tsShape(typeArg);
         const jsDoc = (s.leadingComments ?? []).map(c => /^\*\s*@type\s*\{([\s\S]*)\}\s*$/.exec(c.value.trim())?.[1]).find(Boolean);
         if (jsDoc) payload = parseJsDocType(jsDoc);
