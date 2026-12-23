@@ -142,6 +142,14 @@ internal sealed class WorkflowTracker
     /// </summary>
     private bool Record(int slot, JournalEntry entry)
     {
+        if (!Fits(entry)) return false;
+        NewJournal[slot] = entry;
+        return true;
+    }
+
+    /// <summary>Counts what an entry stores. False if that takes the run over its state limit, which ends the run.</summary>
+    private bool Fits(JournalEntry entry)
+    {
         _storedBytes += Utf8Bytes(entry.ResultJson) + Utf8Bytes(entry.Error);
         if (_settings.Limits.MaxStateBytes is { } max && _storedBytes > max)
         {
@@ -149,7 +157,6 @@ internal sealed class WorkflowTracker
                 $"The workflow's results are {_storedBytes} bytes, over its state limit of {max}. Keep step results small, or use continueAsNew() to start a fresh journal.");
             return false;
         }
-        NewJournal[slot] = entry;
         return true;
     }
 
@@ -192,6 +199,8 @@ internal sealed class WorkflowTracker
         if (slot < _journal.Count)
         {
             var entry = _journal[slot];
+            // The call failed the first time, so it fails the same way now whatever the callback would say.
+            if (entry.Type == JournalEntry.SuspendErrorType && NameMatches(entry, name)) throw TypeError(entry.Error ?? "");
             if (entry.Type != JournalEntry.SuspendType || !NameMatches(entry, name))
             {
                 throw Incompatible(slot, entry.Type, entry.Name, "suspend", name);
@@ -218,14 +227,21 @@ internal sealed class WorkflowTracker
             catch (Exception ex) when (ex is ArgumentException or FormatException or IndexOutOfRangeException or InvalidCastException or OverflowException)
             {
                 // Bad arguments to a suspend function, e.g. sleep('5 minutes'): an error the script can catch.
-                throw new JavaScriptException(_engine.Intrinsics.TypeError.Construct(
-                    [$"{DisplaySuspendName(name)}: {(ex is IndexOutOfRangeException ? "missing argument" : ex.Message)}"], _engine.Intrinsics.TypeError));
+                // Journaled, so the call keeps its slot and replay doesn't ask the callback again.
+                var message = $"{DisplaySuspendName(name)}: {(ex is IndexOutOfRangeException ? "missing argument" : ex.Message)}";
+                var failed = new JournalEntry(JournalEntry.SuspendErrorType, name, null, error: message);
+                if (!Fits(failed)) throw LimitExceeded!;
+                NewJournal.Add(failed);
+                throw TypeError(message);
             }
         }
         NewJournal.Add(new JournalEntry(JournalEntry.SuspendType, name, null, resumeAt: resumeAt, eventNames: eventNames));
         _pending[slot] = new SuspensionInfo(name, clrArgs, resumeAt, eventNames: eventNames, id: slot);
         return Register(slot);
     }
+
+    private JavaScriptException TypeError(string message) =>
+        new(_engine.Intrinsics.TypeError.Construct([message], _engine.Intrinsics.TypeError));
 
     private JsValue HandleStep(string name, JsValue[] args)
     {
@@ -322,7 +338,7 @@ internal sealed class WorkflowTracker
         }
         catch (ArgumentException ex)
         {
-            throw new JavaScriptException(_engine.Intrinsics.TypeError.Construct([$"waitForEvent: {ex.Message}"], _engine.Intrinsics.TypeError));
+            throw TypeError($"waitForEvent: {ex.Message}");
         }
     }
 
@@ -350,7 +366,7 @@ internal sealed class WorkflowTracker
         Func<object?[], CancellationToken, ValueTask<object?>> impl;
         if (_settings.StepFunctions.TryGetValue(name, out var syncImpl))
         {
-            impl = (a, _) => new ValueTask<object?>(syncImpl(a));
+            impl = (a, _) => StepTasks.Unwrap(syncImpl(a));
         }
         else if (_settings.AsyncStepFunctions.TryGetValue(name, out var asyncImpl))
         {
@@ -577,7 +593,7 @@ internal sealed class WorkflowTracker
         {
             // Serialize in an engine the script can't touch, so changes to its built-ins
             // (e.g. Object.prototype.toJSON) can't alter what is journaled.
-            _serializer ??= new Engine();
+            _serializer ??= new Engine(o => o.AddObjectConverter(new StepResultConverter()));
             var value = outcome.Result is null ? JsValue.Null : JsValue.FromObject(_serializer, outcome.Result);
             resultJson = WorkflowEngine.JsValueToJson(_serializer, value);
         }

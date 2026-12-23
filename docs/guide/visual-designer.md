@@ -17,8 +17,9 @@ It's aimed at the people who know the process but don't write code: support lead
 - **Branch** with *If / else* or *Choose a path* (one path per value, like one per ticket category). *For each item*, *Repeat* and *Repeat while* loop; *Stop repeating* leaves a loop early. *Run at the same time* runs branches in parallel and waits for all of them.
 - **Wait** for minutes or days with *Wait*, or for a person with *Wait for an event*. An event can give up after a while and take a different path, carry on with a default, or fail the run.
 - **Check it.** Cards that need something show it in red, in plain words ("Fill in Subject", "“nobody” isn't available here"), and the header counts what's left to fix.
+- **Arrange it** by dragging cards where you want them. The lines follow, the canvas scrolls along when you reach its edge, and steps inside a branch or loop move with it. Where cards sit never changes the code or the order steps run in: to change the order, drop a card on a **+**. **Auto arrange**, next to the zoom buttons, puts every card back in its automatic place.
 
-<kbd>Del</kbd> deletes the selected step, <kbd>Ctrl</kbd>+<kbd>Z</kbd> undoes, <kbd>↑</kbd> <kbd>↓</kbd> move between steps, <kbd>Ctrl</kbd>+<kbd>D</kbd> duplicates. Everything is saved in the browser as you go, and **Share** copies a link with the whole design in it.
+<kbd>Del</kbd> deletes the selected step, <kbd>Ctrl</kbd>+<kbd>Z</kbd> undoes, <kbd>↑</kbd> <kbd>↓</kbd> move between steps, <kbd>Ctrl</kbd>+<kbd>D</kbd> duplicates, <kbd>Alt</kbd>+<kbd>↑</kbd> <kbd>↓</kbd> move the step in the flow, and <kbd>Shift</kbd> with the arrow keys moves its card. Everything is saved in the browser as you go, and **Share** copies a link with the whole design in it.
 
 ## Workflows and scripts
 
@@ -40,7 +41,7 @@ Either way, the code view type-checks the inputs and what each step gives back. 
 
 ## The code is the diagram
 
-Open **Code** to see what the diagram builds, side by side. Select a step and its lines light up; click in the code and the step is selected. Edit the code and the diagram follows as soon as it parses:
+Open **Code** to see what the diagram builds, side by side. Select a step and its lines light up; click in the code and the step is selected. Edit the code and the diagram follows as soon as it parses. Until it does, the diagram can't be changed, so nothing overwrites what you're typing; **Discard my changes** goes back to the diagram's code.
 
 | Block | Code |
 | --- | --- |
@@ -55,7 +56,7 @@ Open **Code** to see what the diagram builds, side by side. Select a step and it
 | Finish, Fail, Start over fresh | `return`, `throw new Error(...)`, `continueAsNew(...)` |
 | A note on a card | A `//` comment above its code |
 
-Code with no block, like a helper function or an unusual loop, becomes a *Custom code* block that keeps the code exactly as written, so opening code in the designer never loses anything. All of the playground's examples open with no custom code at all.
+Code with no block, like a helper function or an unusual loop, becomes a *Custom code* block that keeps the code exactly as written. Comments and types stay too: a comment goes on the card it's next to, or gets a card of its own when there's no step after it, and types the diagram can't show stay in the setup code. The layout of the code isn't kept: it's written again in the designer's style, a comment at the end of a line moves above it, and `x += 1` becomes `x = x + 1`. All of the playground's examples open with no custom code at all.
 
 A design has one set of names. When code uses a name again in an inner block for a different value, the inner one gets a name of its own (`total` becomes `total2`). A value that only a loop's steps use starts fresh each round, unless a step reads it before the step that sets it.
 

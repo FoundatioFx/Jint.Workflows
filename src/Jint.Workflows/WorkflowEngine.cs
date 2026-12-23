@@ -809,7 +809,8 @@ public sealed class WorkflowEngine
                     $"Entry point '{state.EntryPoint}' was not found or is not a function."));
             }
 
-            var jsArgs = options.LiveArgs is { } liveArgs
+            // Arguments given to continueAsNew() are the new run's, even if the host passes its live ones again.
+            var jsArgs = state.ArgumentsJson == "[]" && options.LiveArgs is { } liveArgs
                 ? liveArgs.Select(a => a is not null ? JsValue.FromObject(engine, a) : JsValue.Null).ToArray()
                 : DeserializeArgs(engine, state.ArgumentsJson);
 
@@ -900,7 +901,9 @@ public sealed class WorkflowEngine
                     Guid.NewGuid().ToString("N"),
                     _timeProvider.GetUtcNow().ToUnixTimeMilliseconds(),
                     metadata: new Dictionary<string, string>(state.Metadata),
-                    parentRunId: state.RunId);
+                    parentRunId: state.RunId,
+                    // Without arguments of its own, the next run takes the live ones again.
+                    usesLiveArgs: state.UsesLiveArgs && tracker.ContinueAsNewArgs is null or { Length: 0 });
                 if (_limits.MaxStateBytes is { } maxNext
                     && System.Text.Encoding.UTF8.GetByteCount(continuedState.Serialize()) is var nextSize && nextSize > maxNext)
                 {

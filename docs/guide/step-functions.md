@@ -29,6 +29,8 @@ workflow.RegisterStepFunction("callApi", async (args, ct) =>
 
 The `CancellationToken` comes from `WorkflowRunOptions.CancellationToken`, so long-running steps cancel cooperatively when the caller cancels. A cancelled run throws `OperationCanceledException` and journals nothing for the cancelled work; resume the previous state again.
 
+A step registered without the token can return a task too (`args => client.GetOrderAsync((string)args[0]!)`). It's awaited like any async step, but can't be cancelled.
+
 ## Concurrency
 
 An async step starts when it's called and runs alongside the script and other steps. A synchronous step runs to completion when it's called, on the engine's thread.
@@ -48,7 +50,9 @@ Step results are serialized to JSON for the journal, and the script receives the
 
 - A `DateTime` arrives as an ISO 8601 string. Use `new Date(value)` to get a date.
 - A POCO arrives as a plain object with its serialized property names (e.g. `Id`, not `id`). Methods aren't available.
-- `null` stays `null`.
+- `null` stays `null`, and an enum arrives as its number.
+- A `Guid`, `TimeSpan`, `DateOnly`, `TimeOnly` or `Uri` arrives as a string, as `System.Text.Json` writes it, and `JsonElement` and `JsonNode` as the JSON they hold.
+- Any sequence arrives as an array: a list, a set, or a LINQ query, which runs once.
 
 A result that can't be serialized (e.g. a cyclic object graph) fails the step with an error, so the side effect isn't silently re-run on replay.
 

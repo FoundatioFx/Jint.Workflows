@@ -36,6 +36,10 @@ export interface Param {
     sample?: unknown;
     /** A default value as code, e.g. `1`. */
     defaultCode?: string;
+    /** `input?: string` */
+    optional?: boolean;
+    /** Its type as written in the code, when `shape` can't say all of it: `Order`, `'a' | 'b'`. */
+    type?: string;
 }
 
 /** A piece of text with values from earlier steps mixed in: `Hi {user.name}!` */
@@ -84,6 +88,8 @@ export interface CallBlock extends BlockBase {
     args: Record<string, Value | undefined>;
     /** Save the result under this name. */
     saveAs?: string;
+    /** The type the code gives the saved name: `const order: Order = ...` */
+    type?: string;
 }
 
 /** `await sleep('3d')` */
@@ -99,6 +105,10 @@ export interface EventBlock extends BlockBase {
     saveAs?: string;
     /** What the event carries, for the data picker and the "send event" form. */
     payload?: Shape;
+    /** Its type as written in the code, when `payload` can't say all of it. */
+    payloadType?: string;
+    /** The type the code gives the saved name: `const review: Review = ...` */
+    type?: string;
     timeout?: Value;
     /**
      * What happens when the timeout passes: `branch` runs `onTimeout` (try/catch on TimeoutError),
@@ -176,6 +186,8 @@ export interface TryBlock extends BlockBase {
     kind: 'try';
     body: Block[];
     errorName: string;
+    /** `catch (error: unknown)` */
+    errorType?: string;
     handler: Block[];
 }
 
@@ -184,6 +196,8 @@ export interface SetBlock extends BlockBase {
     kind: 'set';
     name: string;
     value: Value;
+    /** The type the code gives the name: `let total: number = 0` */
+    type?: string;
 }
 
 /** Writes to the run log: `console.log(message)` */
@@ -234,9 +248,17 @@ export interface Doc {
     body: Block[];
     /** Top-level code that isn't `main` or a type: constants, helper functions. Kept as is. */
     prelude?: string;
+    /** How the code exports `main`, if it does. */
+    exported?: 'export' | 'export default';
+    /** What the code says `main` returns: `Promise<string>`. */
+    returns?: string;
     /** Sample event payloads (JSON text) for test runs, by event name. */
     samples?: Record<string, string>;
+    /** How far steps were dragged from where they'd be arranged, by block id (`start` for the first card). Steps inside one move with it. */
+    layout?: Record<string, Offset>;
 }
+
+export interface Offset { x: number; y: number }
 
 // ---- Helpers ----
 
@@ -262,6 +284,23 @@ export function childLists(block: Block): { key: string; label: string; blocks: 
             : [];
         default: return [];
     }
+}
+
+/**
+ * Changes what an event does when nobody responds. Without a path of its own for that, there is one way on, so
+ * the steps for when it arrives move after the event. Returns how many timeout steps no longer run: they stay
+ * with the event, for when it gets that path back.
+ */
+export function setTimeoutMode(doc: Doc, block: EventBlock, timeout: Value | undefined, mode: EventBlock['onTimeoutMode']): number {
+    const had = childLists(block);
+    const at = locate(doc.body, block.id);
+    block.timeout = timeout;
+    block.onTimeoutMode = mode;
+    if (!had.length || childLists(block).length) return 0;
+    if (at && block.received?.length) at.list.splice(at.index + 1, 0, ...block.received.splice(0));
+    let left = 0;
+    walk(block.onTimeout ?? [], () => left++);
+    return left;
 }
 
 /** How many steps are inside a block, at any depth. */
@@ -297,6 +336,52 @@ export function locate(blocks: Block[], id: string): { list: Block[]; index: num
     }
     return undefined;
 }
+
+/** Moves a step to an offset from its arranged place. No offset puts it back. */
+export function placeAt(doc: Doc, id: string, offset?: Offset) {
+    const layout = { ...doc.layout };
+    if (offset && (offset.x || offset.y)) layout[id] = { x: Math.round(offset.x), y: Math.round(offset.y) };
+    else delete layout[id];
+    if (Object.keys(layout).length) doc.layout = layout; else delete doc.layout;
+}
+
+/** Puts a step that was just added or moved in the flow by the one before it (or after it), wherever that was dragged. */
+export function placeByNeighbor(doc: Doc, list: Block[], index: number) {
+    const neighbor = list[index - 1] ?? list[index + 1];
+    placeAt(doc, list[index].id, neighbor && doc.layout?.[neighbor.id]);
+}
+
+/** Forgets where steps that are gone were. */
+export function pruneLayout(doc: Doc) {
+    if (!doc.layout) return;
+    const ids = new Set(['start']);
+    walk(doc.body, b => ids.add(b.id));
+    for (const id of Object.keys(doc.layout)) if (!ids.has(id)) placeAt(doc, id);
+}
+
+/** Keeps steps where they were dragged when the design is read again from its code, which gives every step a new id. */
+export function carryLayout(from: Doc, to: Doc) {
+    if (!from.layout) return;
+    const layout = from.layout;
+    if (layout.start) placeAt(to, 'start', layout.start);
+    const key = (b: Block) => b.kind === 'call' ? `call:${b.fn}` : b.kind;
+    const match = (a: Block[], b: Block[]) => {
+        // The longest run of steps both have, in order: what's left was added or removed.
+        const best = Array.from({ length: a.length + 1 }, () => new Array<number>(b.length + 1).fill(0));
+        for (let i = a.length - 1; i >= 0; i--) for (let j = b.length - 1; j >= 0; j--) best[i][j] = key(a[i]) === key(b[j]) ? best[i + 1][j + 1] + 1 : Math.max(best[i + 1][j], best[i][j + 1]);
+        for (let i = 0, j = 0; i < a.length && j < b.length;) {
+            if (key(a[i]) !== key(b[j])) { if (best[i + 1][j] >= best[i][j + 1]) i++; else j++; continue; }
+            if (layout[a[i].id]) placeAt(to, b[j].id, layout[a[i].id]);
+            const lists = childLists(b[j]);
+            childLists(a[i]).forEach((l, k) => { if (lists[k]) match(l.blocks, lists[k].blocks); });
+            i++; j++;
+        }
+    };
+    match(from.body, to.body);
+}
+
+/** Whether two versions of a design differ only in where steps were dragged, so their code is the same. */
+export const sameFlow = (a: Doc, b: Doc) => JSON.stringify({ ...a, layout: undefined }) === JSON.stringify({ ...b, layout: undefined });
 
 /** A deep copy with fresh ids, for duplicate and paste. */
 export function cloneBlock<T extends Block>(block: T): T {

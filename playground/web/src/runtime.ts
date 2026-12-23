@@ -1,5 +1,6 @@
 // The .NET runtime in a Web Worker (public/worker.js), shared by the designer page. Activations
 // run one at a time; a request with `trace: true` streams trace events while it runs.
+import { entryPointOf } from './entry-point';
 import type { Trace, TraceEvent } from './designer/trace';
 
 export type Suspension = { id: number; kind: 'sleep' | 'event' | 'retry' | 'suspend'; name: string; eventNames?: string[]; resumeAtMs?: number; attempt: number };
@@ -67,6 +68,7 @@ export class Runtime {
 
     async activate(request: Request, onTrace?: (e: TraceEvent) => void): Promise<Response> {
         const cancelled = this.cancelled;
+        const entryPoint = await entryPointOf(request.script);
         try { await this.ready; } catch { return failure('RuntimeError', "The .NET runtime couldn't start in this browser. Check your connection and reload the page to try again."); }
         if (cancelled !== this.cancelled) return failure('Cancelled', 'The run was stopped.');
         const id = this.nextId++;
@@ -79,7 +81,7 @@ export class Runtime {
                 resolve(failure('Timeout', `Stopped after ${limit / 1000} seconds. The runtime was restarted.`));
             }, limit);
             this.waiting.set(id, { resolve: r => { clearTimeout(timer); resolve(r); }, onTrace });
-            this.worker!.postMessage({ type: 'activate', id, request: { entryPoint: 'main', ...request } });
+            this.worker!.postMessage({ type: 'activate', id, request: { entryPoint, ...request } });
         });
     }
 }

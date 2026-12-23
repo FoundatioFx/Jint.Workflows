@@ -37,8 +37,9 @@ public sealed class JournalEntry
     }
 
     /// <summary>
-    /// The kind of slot: <c>"step"</c>, <c>"step_error"</c>, <c>"suspend"</c>, or
-    /// <c>"retry"</c> (a step parked by <see cref="RetryableStepException"/>).
+    /// The kind of slot: <c>"step"</c>, <c>"step_error"</c>, <c>"suspend"</c>,
+    /// <c>"retry"</c> (a step parked by <see cref="RetryableStepException"/>), or
+    /// <c>"suspend_error"</c> (a suspend call that threw, e.g. for a malformed duration).
     /// </summary>
     public string Type { get; }
 
@@ -53,7 +54,7 @@ public sealed class JournalEntry
     /// </summary>
     public string? ResultJson { get; }
 
-    /// <summary>For <c>"step_error"</c>, the message the script sees.</summary>
+    /// <summary>For <c>"step_error"</c> and <c>"suspend_error"</c>, the message the script sees.</summary>
     public string? Error { get; }
 
     /// <summary>For <c>"step_error"</c>, the <see cref="StepException.Code"/>, if any.</summary>
@@ -89,11 +90,12 @@ public sealed class JournalEntry
     public int Attempt { get; }
 
     /// <summary>True when the slot has no result yet.</summary>
-    public bool IsPending => Seq is null;
+    public bool IsPending => Seq is null && Type != SuspendErrorType;
 
     internal const string StepType = "step";
     internal const string StepErrorType = "step_error";
     internal const string SuspendType = "suspend";
+    internal const string SuspendErrorType = "suspend_error";
     internal const string RetryType = "retry";
 }
 

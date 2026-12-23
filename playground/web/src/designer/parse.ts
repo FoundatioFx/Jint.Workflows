@@ -1,10 +1,11 @@
 // Turns code back into a designer document. The designer's own output always comes back as the
 // same blocks; hand-written code becomes blocks where it matches a pattern (a step call, an if,
-// a loop, Promise.all...) and a "custom code" block where it doesn't, so nothing is ever lost.
+// a loop, Promise.all...) and a "custom code" block where it doesn't. Comments and types with no place
+// in the design are kept too: on the nearest card, in the setup code, or as a card of their own.
 import { parse as babelParse } from '@babel/parser';
 import type * as t from '@babel/types';
 import type { Catalog, CatalogFunction } from './catalog';
-import { planDeclarations, type BlockRange } from './codegen';
+import { hoistedType, interfaceCode, interfaceNames, isSimpleParallel, jsDocType, planDeclarations, tsType, type BlockRange } from './codegen';
 import { codeNames } from './names';
 import { separateNames, type Rename } from './rename';
 import {
@@ -55,6 +56,9 @@ class Reader {
     private language: Language;
     private previous?: Doc;
     private renames: Rename[] = [];
+    private comments: t.Comment[] = [];
+    /** Comments that have a place in the design, by where they start. */
+    private kept = new Set<number>();
 
     constructor(code: string, mode: Mode, language: Language, catalog: Catalog, previous?: Doc) {
         this.code = code;
@@ -64,7 +68,15 @@ class Reader {
         this.fns = new Map(catalog.functions.map(f => [f.name, f]));
     }
 
-    private src(node: t.Node) { return this.text(node.start!, node.end!); }
+    private src(node: t.Node) {
+        this.keep(node.start!, node.end!);
+        return this.text(node.start!, node.end!);
+    }
+
+    /** The comments in a piece of code that is kept as it is. */
+    private keep(start: number, end: number) {
+        for (const c of this.comments) if (c.start! >= start && c.end! <= end) this.kept.add(c.start!);
+    }
 
     /** The code between two places, with the names the design uses. A name that only counts inside it stays. */
     private text(start: number, end: number) {
@@ -85,15 +97,18 @@ class Reader {
         for (const s of statements) {
             const fn = s.type === 'ExportNamedDeclaration' || s.type === 'ExportDefaultDeclaration' ? s.declaration : s;
             if (fn?.type === 'FunctionDeclaration' && fn.id?.name === 'main') { main = fn; mainOuter = s; }
-            if (s.type === 'TSInterfaceDeclaration') this.types.set(s.id.name, this.interfaceShape(s.body.body));
-            if (s.type === 'TSTypeAliasDeclaration') this.types.set(s.id.name, this.tsShape(s.typeAnnotation));
+            const type = s.type === 'ExportNamedDeclaration' ? s.declaration : s;
+            if (type?.type === 'TSInterfaceDeclaration') this.types.set(type.id.name, this.interfaceShape(type.body.body));
+            if (type?.type === 'TSTypeAliasDeclaration') this.types.set(type.id.name, this.tsShape(type.typeAnnotation));
         }
         if (!main || !mainOuter) throw new ParseError('There is no main function. The designer shows the function called main.');
 
         this.renames = separateNames(statements, main, this.code).sort((a, b) => a.start - b.start);
 
+        this.comments = (file.comments ?? []).slice();
+
         // The comment at the top of the file describes the script.
-        const first = statements[0];
+        const first = file.program.directives[0] ?? statements[0];
         // The first run of // lines, up to a blank line.
         const top: t.Comment[] = [];
         for (const c of first.leadingComments ?? []) {
@@ -101,20 +116,37 @@ class Reader {
             if (top.length && c.loc!.start.line !== top[top.length - 1].loc!.end.line + 1) break;
             top.push(c);
         }
-        const description = top.length ? top.map(c => c.value.replace(/^ /, '')).join('\n') : undefined;
-        const descriptionEnd = top.length ? top[top.length - 1].end! : 0;
+        let description = top.length ? top.map(c => c.value.replace(/^ /, '')).join('\n') : undefined;
+        if (top.length) this.keep(top[0].start!, top[top.length - 1].end!);
+
+        const docs = (main.leadingComments ?? mainOuter.leadingComments ?? []).filter(c => c.type === 'CommentBlock' && c.value.startsWith('*') && /@param\b/.test(c.value));
+        for (const c of docs) this.kept.add(c.start!);
+        const jsDoc = docs.map(c => c.value).join('\n');
+        const params = main.params.map(p => this.param(p, jsDoc));
+        const written = this.writtenTypes(statements, main, params);
 
         // Everything else at the top level is kept as setup code.
-        const prelude: string[] = [];
+        const prelude: string[] = file.program.directives.map(d => this.code.slice(d.start!, d.end!));
         for (const s of statements) {
-            if (s === mainOuter || s.type === 'TSInterfaceDeclaration' || s.type === 'TSTypeAliasDeclaration') continue;
-            const start = Math.max(descriptionEnd, (s.leadingComments ?? []).filter(c => c.start! >= descriptionEnd)[0]?.start ?? s.start!);
-            prelude.push(this.code.slice(start, s.end!).trim());
+            if (s === mainOuter || written.has(s)) continue;
+            const start = (s.leadingComments ?? []).filter(c => !this.kept.has(c.start!) && c.end! <= s.start!)[0]?.start ?? s.start!;
+            // With a comment at the end of its last line.
+            const after = this.comments.find(c => c.start! >= s.end! && c.loc!.start.line === s.loc!.end.line && !this.code.slice(s.end!, c.start!).trim());
+            const end = after?.end ?? s.end!;
+            this.keep(start, end);
+            prelude.push(this.code.slice(start, end).trim());
         }
 
-        const jsDoc = (main.leadingComments ?? mainOuter.leadingComments ?? []).filter(c => c.type === 'CommentBlock' && c.value.startsWith('*')).map(c => c.value).join('\n');
-        const params = main.params.map(p => this.param(p, jsDoc));
-        const body = this.list(main.body.body);
+        const body = this.list(main.body.body, main.body.start! + 1, main.body.end! - 1);
+        if (main.body.directives.length) body.unshift(...main.body.directives.map(d => this.code_(d)));
+
+        // Comments left at the top level: block comments go with the setup code, lines with the description.
+        const outside = this.comments.filter(c => !this.kept.has(c.start!) && (c.end! <= mainOuter.start! || c.start! >= mainOuter.end!));
+        for (const c of outside) this.kept.add(c.start!);
+        prelude.push(...outside.filter(c => c.type === 'CommentBlock').map(c => this.code.slice(c.start!, c.end!)));
+        const lines = [...proseOf(jsDoc), ...outside.filter(c => c.type === 'CommentLine').map(c => c.value.replace(/^ /, ''))];
+        if (lines.length) description = [...(description ? [description, ''] : []), ...lines].join('\n');
+        this.sweep(body, file.program.start!, main.body.end!, text => { description = description ? `${description}\n\n${text}` : text; });
         const previousSamples = this.previous?.samples;
         const doc: Doc = {
             mode: this.mode,
@@ -124,6 +156,8 @@ class Reader {
             params,
             body,
             prelude: prelude.length ? prelude.join('\n\n') : undefined,
+            ...(mainOuter.type === 'ExportNamedDeclaration' ? { exported: 'export' as const } : mainOuter.type === 'ExportDefaultDeclaration' ? { exported: 'export default' as const } : {}),
+            ...(main.returnType?.type === 'TSTypeAnnotation' ? { returns: this.src(main.returnType.typeAnnotation) } : {}),
             samples: previousSamples,
         };
         dropHoisted(doc);
@@ -135,6 +169,47 @@ class Reader {
         return { doc, ranges: this.ranges, mainStart: mainOuter.start! };
     }
 
+    /**
+     * The types the code generator writes again by itself, for inputs whose interface it knows all about. Other
+     * types stay in the setup code, and the inputs that use them keep their type as written.
+     */
+    private writtenTypes(statements: t.Statement[], main: t.FunctionDeclaration, params: Param[]): Set<t.Statement> {
+        const written = new Set<t.Statement>();
+        const names = interfaceNames(params.map(p => ({ ...p, type: undefined })), new Set());
+        main.params.forEach((node, i) => {
+            const id = node.type === 'AssignmentPattern' ? node.left : node;
+            const annotation = id.type === 'Identifier' && id.typeAnnotation?.type === 'TSTypeAnnotation' ? id.typeAnnotation.typeAnnotation : undefined;
+            const p = params[i];
+            if (!annotation || p.type === undefined) return;
+            const name = names.get(p.name);
+            const declared = statements.find(s => s.type === 'TSInterfaceDeclaration' && s.id.name === name);
+            if (!name || p.shape.type !== 'object' || !declared || this.code.slice(annotation.start!, annotation.end!) !== name) return;
+            // Used by anything else, it has to stay where it is.
+            const uses = (this.code.match(new RegExp(`(?<![\\w$])${name}(?![\\w$])`, 'g')) ?? []).length;
+            if (uses > 2 || !sameType(this.code.slice(declared.start!, declared.end!), interfaceCode(name, p.shape).join('\n'))) return;
+            written.add(declared);
+            delete p.type;
+        });
+        return written;
+    }
+
+    /** Puts comments that have no place yet on the smallest step around them. */
+    private sweep(body: Block[], start: number, end: number, outside: (text: string) => void) {
+        const steps = new Map<string, Block>();
+        walk(body, (b, parents) => {
+            const parent = parents[parents.length - 1];
+            // A note on a branch would stop it reading as `await Promise.all([f(), g()])`.
+            steps.set(b.id, parent?.kind === 'parallel' && isSimpleParallel(parent) ? parent : b);
+        });
+        for (const c of this.comments) {
+            if (this.kept.has(c.start!) || c.start! < start || c.end! > end) continue;
+            const around = this.ranges.filter(r => r.start <= c.start! && r.end >= c.end! && steps.has(r.id)).sort((a, b) => (a.end - a.start) - (b.end - b.start))[0];
+            const step = around && steps.get(around.id);
+            if (step) step.note = step.note ? `${step.note}\n${commentText(c)}` : commentText(c);
+            else outside(commentText(c));
+        }
+    }
+
     // ---- Parameters and types ----
 
     private param(p: t.FunctionParameter | t.Node, jsDoc: string): Param {
@@ -143,13 +218,19 @@ class Reader {
         if (node.type === 'AssignmentPattern') { defaultCode = this.src(node.right); node = node.left; }
         if (node.type !== 'Identifier') throw new ParseError('The designer only supports simple parameters, like main(order).', node.loc?.start.line, node.loc?.start.column);
         let shape: Shape = ANY;
-        if (node.typeAnnotation?.type === 'TSTypeAnnotation') shape = this.tsShape(node.typeAnnotation.typeAnnotation);
-        else {
-            const type = jsDocParamType(jsDoc, node.name);
+        let type: string | undefined;
+        if (node.typeAnnotation?.type === 'TSTypeAnnotation') {
+            shape = this.tsShape(node.typeAnnotation.typeAnnotation);
+            type = this.src(node.typeAnnotation.typeAnnotation);
+            if (sameType(type, tsType(shape))) type = undefined;
+        } else {
+            type = jsDocParamType(jsDoc, node.name);
             if (type) shape = parseJsDocType(type);
+            if (type && sameType(type, jsDocType(shape))) type = undefined;
         }
+        const optional = node.optional || new RegExp(`\\[\\s*${node.name.replace(/\$/g, '\\$')}\\s*\\]`).test(jsDoc);
         if (defaultCode && shape.type === 'any') shape = /^-?\d/.test(defaultCode) ? { type: 'number' } : /^['"`]/.test(defaultCode) ? { type: 'string' } : ANY;
-        return { name: node.name, shape, defaultCode, sample: this.previous?.params.find(x => x.name === (node as t.Identifier).name)?.sample ?? sampleFor(shape) };
+        return { name: node.name, shape, defaultCode, sample: this.previous?.params.find(x => x.name === (node as t.Identifier).name)?.sample ?? sampleFor(shape), ...(optional ? { optional: true } : {}), ...(type !== undefined ? { type } : {}) };
     }
 
     private interfaceShape(members: t.TSTypeElement[]): Shape {
@@ -188,30 +269,48 @@ class Reader {
 
     // ---- Statements ----
 
-    private list(statements: t.Statement[]): Block[] {
+    /** The steps in a list of statements, with the comments between `start` and `end` on the step they're next to. */
+    private list(statements: t.Statement[], start: number, end: number): Block[] {
         const blocks: Block[] = [];
-        let previousLine = -1;
-        for (const s of statements) {
-            const block = this.statement(s);
-            const after = previousLine;
-            previousLine = s.loc!.end.line;
-            if (!block) continue;
-            const note = this.note(s, after);
-            if (note) block.note = note;
+        const real = statements.filter(s => s.type !== 'EmptyStatement');
+        const between = this.comments.filter(c => c.start! >= start && c.end! <= end && !real.some(s => c.start! >= s.start! && c.end! <= s.end!));
+        for (let i = 0; i < real.length; i++) {
+            const s = real[i];
+            const next = real[i + 1];
+            // A comment at the end of a statement's last line belongs to that statement, not the next one.
+            const trailing = between.filter(c => c.start! >= s.end! && c.loc!.start.line === s.loc!.end.line && !(next && c.start! >= next.start!));
+            const leading = between.filter(c => c.end! <= s.start! && !this.kept.has(c.start!));
+            for (const c of [...leading, ...trailing]) this.kept.add(c.start!);
+            const block = this.statement(s) as Block & { hoisted?: string; hoistedType?: string };
+            const notes = [...leading, ...trailing].filter(c => {
+                const type = /^\*\s*@type\s*\{([\s\S]*)\}\s*$/.exec(c.type === 'CommentBlock' ? c.value.trim() : '')?.[1];
+                if (!type) return true;
+                if (block.kind === 'event') return false;
+                if (block.hoisted) { block.hoistedType = type; return false; }
+                if (s.type !== 'VariableDeclaration' || (block.kind !== 'set' && block.kind !== 'call')) return true;
+                block.type = type;
+                return false;
+            });
+            if (notes.length) block.note = notes.map(commentText).join('\n');
+            blocks.push(block);
+        }
+        // Comments after the last statement, or with none at all, are a card of their own.
+        const rest = between.filter(c => !this.kept.has(c.start!));
+        if (rest.length) {
+            const from = rest[0].start!;
+            const to = rest[rest.length - 1].end!;
+            this.keep(from, to);
+            const lineStart = this.code.lastIndexOf('\n', from - 1) + 1;
+            const lead = this.code.slice(lineStart, from);
+            const block: Block = { kind: 'code', id: newId(), code: (lead.trim() ? '' : lead) + this.code.slice(from, to) };
+            this.ranges.push({ id: block.id, start: from, end: to });
             blocks.push(block);
         }
         return blocks;
     }
 
     private body(s: t.Statement): Block[] {
-        return s.type === 'BlockStatement' ? this.list(s.body) : this.list([s]);
-    }
-
-    private note(s: t.Statement, previousLine = -1): string | undefined {
-        // A comment at the end of the previous statement's line belongs to that statement, not this one.
-        const lines = (s.leadingComments ?? []).filter(c => !(c.type === 'CommentBlock' && /^\*\s*@type\b/.test(c.value)) && c.loc!.start.line !== previousLine);
-        if (!lines.length) return undefined;
-        return lines.map(c => c.type === 'CommentLine' ? c.value.replace(/^ /, '') : c.value.replace(/^\*?\s*/, '').replace(/\n\s*\*\s?/g, '\n').trim()).join('\n');
+        return s.type === 'BlockStatement' && !s.directives.length ? this.list(s.body, s.start! + 1, s.end! - 1) : this.list([s], s.start!, s.end!);
     }
 
     private range<T extends Block>(node: t.Node, block: T): T {
@@ -235,7 +334,7 @@ class Reader {
         return block;
     }
 
-    private statement(s: t.Statement): Block | undefined {
+    private statement(s: t.Statement): Block {
         switch (s.type) {
             case 'ExpressionStatement': return this.expressionStatement(s, s.expression);
             case 'VariableDeclaration': return this.declaration(s);
@@ -263,7 +362,6 @@ class Reader {
                     return this.range(s, { kind: 'fail', id: newId(), message: this.value(a.arguments[0] as t.Expression) });
                 return this.code_(s);
             }
-            case 'EmptyStatement': return undefined;
             default: return this.code_(s);
         }
     }
@@ -290,6 +388,7 @@ class Reader {
                 const args = e.arguments.filter((a): a is t.Expression => a.type !== 'SpreadElement' && a.type !== 'ArgumentPlaceholder');
                 if (args.length !== e.arguments.length) return this.code_(s);
                 const message: Value = args.length === 1 ? this.value(args[0]) : { t: 'expr', code: args.length ? this.text(args[0].start!, args[args.length - 1].end!) : "''" };
+                if (args.length > 1) this.keep(args[0].start!, args[args.length - 1].end!);
                 return this.range(s, { kind: 'log', id: newId(), level: name.split('.')[1] as 'log', message });
             }
             if (name === 'continueAsNew' && e.arguments.every(a => a.type !== 'SpreadElement')) {
@@ -303,18 +402,23 @@ class Reader {
         return this.awaitedCall(s, init, name) ?? this.range(s, { kind: 'set', id: newId(), name, value: this.value(init) });
     }
 
-    private declaration(s: t.VariableDeclaration): Block | undefined {
+    private declaration(s: t.VariableDeclaration): Block {
         if (s.declarations.length !== 1 || s.kind === 'var' || s.declare) return this.code_(s);
         const d = s.declarations[0];
+        if (d.definite) return this.code_(s);
         if (d.id.type === 'Identifier') {
+            const type = d.id.typeAnnotation?.type === 'TSTypeAnnotation' ? this.src(d.id.typeAnnotation.typeAnnotation) : undefined;
             if (!d.init) {
-                const block = this.code_(s) as Block & { hoisted?: string };
+                const block = this.code_(s) as Block & { hoisted?: string; hoistedType?: string };
                 block.hoisted = d.id.name;
+                block.hoistedType = type;
                 return block;
             }
-            return this.assignment(s, d.id.name, d.init);
+            const block = this.assignment(s, d.id.name, d.init);
+            if (type && (block.kind === 'set' || block.kind === 'call' || block.kind === 'event')) block.type = type;
+            return block;
         }
-        if (d.id.type === 'ArrayPattern' && d.init) {
+        if (d.id.type === 'ArrayPattern' && d.init && !d.id.typeAnnotation) {
             const names = this.patternNames(d.id);
             const parallel = names && this.parallel(s, d.init, names);
             if (parallel) return parallel;
@@ -364,7 +468,8 @@ class Reader {
         }
         if (awaited && name === 'Promise.all' && !saveAs) return this.parallel(s, e, []);
         const fn = this.fns.get(name);
-        if (!fn || (!!awaited) !== (fn.async !== false)) return undefined;
+        // A step has nowhere to keep `f<Order>()`.
+        if (!fn || call.typeArguments || (!!awaited) !== (fn.async !== false)) return undefined;
         const args = this.callArgs(fn, call);
         if (!args) return undefined;
         return this.range(s, { kind: 'call', id: newId(), fn: name, args, saveAs });
@@ -382,10 +487,19 @@ class Reader {
         }
         let payload: Shape | undefined;
         const typeArg = (call.typeArguments as t.TSTypeParameterInstantiation | null | undefined)?.params[0];
-        if (typeArg) payload = this.tsShape(typeArg);
-        const jsDoc = (s.leadingComments ?? []).map(c => /^\*\s*@type\s*\{([\s\S]*)\}\s*$/.exec(c.value.trim())?.[1]).find(Boolean);
-        if (jsDoc) payload = parseJsDocType(jsDoc);
-        return { kind: 'event', id: newId(), event: nameArg.value, saveAs, timeout, payload };
+        let payloadType: string | undefined;
+        if (typeArg) {
+            payload = this.tsShape(typeArg);
+            payloadType = this.src(typeArg);
+            if (sameType(payloadType, tsType(payload))) payloadType = undefined;
+        }
+        let jsDoc: string | undefined;
+        for (const c of s.leadingComments ?? []) {
+            const type = /^\*\s*@type\s*\{([\s\S]*)\}\s*$/.exec(c.value.trim())?.[1];
+            if (type) { jsDoc = type; this.kept.add(c.start!); }
+        }
+        if (jsDoc) { payload = parseJsDocType(jsDoc); payloadType = sameType(jsDoc, jsDocType(payload)) ? undefined : jsDoc; }
+        return { kind: 'event', id: newId(), event: nameArg.value, saveAs, timeout, payload, ...(payloadType ? { payloadType } : {}) };
     }
 
     private callArgs(fn: CatalogFunction, call: t.CallExpression): Record<string, Value | undefined> | undefined {
@@ -427,13 +541,13 @@ class Reader {
             // (async () => { ... })()
             if (el.type === 'CallExpression' && el.arguments.length === 0 && el.callee.type === 'ArrowFunctionExpression' && el.callee.async && el.callee.params.length === 0 && el.callee.body.type === 'BlockStatement') {
                 if (names[i]) return undefined;
-                branches.push({ id: newId('p'), body: this.list(el.callee.body.body) });
+                branches.push({ id: newId('p'), body: this.list(el.callee.body.body, el.callee.body.start! + 1, el.callee.body.end! - 1) });
                 continue;
             }
             if (el.type !== 'CallExpression') return undefined;
             const name = calleeName(el.callee);
             const fn = name ? this.fns.get(name) : undefined;
-            const args = fn && this.callArgs(fn, el);
+            const args = fn && !el.typeArguments && this.callArgs(fn, el);
             if (!fn || !args || fn.async === false) return undefined;
             const id = newId();
             this.ranges.push({ id, start: el.start!, end: el.end! });
@@ -459,12 +573,12 @@ class Reader {
             const c = s.cases[i];
             if (!c.test) {
                 if (i !== s.cases.length - 1 || values.length) return undefined;
-                otherwise = this.caseBody(c.consequent, true) ?? [];
+                otherwise = this.caseBody(c, true) ?? [];
                 continue;
             }
             values.push(this.value(c.test));
             if (!c.consequent.length) continue;
-            const body = this.caseBody(c.consequent, false);
+            const body = this.caseBody(c, false);
             if (!body) return undefined;
             cases.push({ id: newId('c'), values, body });
             values = [];
@@ -475,16 +589,17 @@ class Reader {
     }
 
     /** A case's statements without the closing break. Undefined if it falls through. */
-    private caseBody(statements: t.Statement[], last: boolean): Block[] | undefined {
-        let list = statements;
+    private caseBody(c: t.SwitchCase, last: boolean): Block[] | undefined {
+        let list = c.consequent;
+        const from = c.test?.end ?? c.start!;
         if (list.length >= 1 && list[0].type === 'BlockStatement' && (list.length === 1 || (list.length === 2 && list[1].type === 'BreakStatement' && !list[1].label))) {
             const inner = list[0].body;
             list = list.length === 2 ? [...inner, list[1]] : inner;
         }
         const end = list[list.length - 1];
-        if (end?.type === 'BreakStatement' && !end.label) return this.list(list.slice(0, -1));
-        if (last || end?.type === 'ReturnStatement' || end?.type === 'ThrowStatement') return this.list(list);
-        if (end?.type === 'ExpressionStatement' && end.expression.type === 'CallExpression' && calleeName(end.expression.callee) === 'continueAsNew') return this.list(list);
+        if (end?.type === 'BreakStatement' && !end.label) return this.list(list.slice(0, -1), from, c.end!);
+        if (last || end?.type === 'ReturnStatement' || end?.type === 'ThrowStatement') return this.list(list, from, c.end!);
+        if (end?.type === 'ExpressionStatement' && end.expression.type === 'CallExpression' && calleeName(end.expression.callee) === 'continueAsNew') return this.list(list, from, c.end!);
         return undefined;
     }
 
@@ -509,7 +624,7 @@ class Reader {
         const [first, ...rest] = s.block.body;
         const [guard, ...handlerRest] = s.handler.body.body;
         // try { const x = await waitForEvent(name, { timeout }); ... } catch (e) { if (e.name !== 'TimeoutError') throw e; ... }
-        if (first && guard && isTimeoutGuard(guard, errorName) && !handlerRest.some(n => codeNames(this.src(n)).includes(errorName))) {
+        if (first && guard && isTimeoutGuard(guard, errorName) && !handlerRest.some(n => codeNames(this.text(n.start!, n.end!)).includes(errorName))) {
             let event: EventBlock | undefined;
             if (first.type === 'VariableDeclaration' && first.declarations.length === 1 && first.declarations[0].id.type === 'Identifier' && first.declarations[0].init) {
                 const init = first.declarations[0].init;
@@ -525,14 +640,19 @@ class Reader {
             if (event?.timeout) {
                 event.onTimeoutMode = 'branch';
                 this.ranges.push({ id: event.id, start: s.start!, end: s.end! });
-                event.received = this.list(rest);
-                event.onTimeout = this.list(handlerRest);
+                event.received = this.list(rest, first.end!, s.block.end! - 1);
+                event.onTimeout = this.list(handlerRest, guard.end!, s.handler.body.end! - 1);
                 return event;
             }
         }
         const id = newId();
         this.ranges.push({ id, start: s.start!, end: s.end! });
-        return { kind: 'try', id, body: this.list(s.block.body), errorName, handler: this.list(s.handler.body.body) };
+        const annotation = s.handler.param.typeAnnotation;
+        return {
+            kind: 'try', id, body: this.list(s.block.body, s.block.start! + 1, s.block.end! - 1), errorName,
+            ...(annotation?.type === 'TSTypeAnnotation' ? { errorType: this.src(annotation.typeAnnotation) } : {}),
+            handler: this.list(s.handler.body.body, s.handler.body.start! + 1, s.handler.body.end! - 1),
+        };
     }
 
     // ---- Values and conditions ----
@@ -651,15 +771,19 @@ function dropHoisted(doc: Doc) {
         if ((b.kind === 'call' || b.kind === 'event') && b.saveAs) saved.add(b.saveAs);
         if (b.kind === 'set') saved.add(b.name);
     });
-    const dropped: { list: Block[]; original: Block[]; loops: string; block: Block; name: string }[] = [];
+    const dropped: { list: Block[]; original: Block[]; loops: string; block: Block; name: string; type?: string }[] = [];
     const loopsOf = new Map<string, string>();
     const visit = (list: Block[], loops: string) => {
         const original = [...list];
-        for (const b of original as (Block & { hoisted?: string })[]) {
+        for (const b of original as (Block & { hoisted?: string; hoistedType?: string })[]) {
             loopsOf.set(b.id, loops);
             const name = b.kind === 'code' ? b.hoisted : undefined;
+            const type = b.hoistedType;
             delete b.hoisted;
-            if (name && saved.has(name) && !b.note) { dropped.push({ list, original, loops, block: b, name }); list.splice(list.indexOf(b), 1); }
+            delete b.hoistedType;
+            // In JavaScript the type is a comment above the line, which has to stay with it.
+            if (type && b.kind === 'code' && languageOf(doc) === 'javascript') b.code = `/** @type {${type}} */\n${b.code.trimStart()}`;
+            if (name && saved.has(name) && !b.note) { dropped.push({ list, original, loops, block: b, name, type }); list.splice(list.indexOf(b), 1); }
             const inner = b.kind === 'forEach' || b.kind === 'repeat' || b.kind === 'while' ? `${loops}/${b.id}` : loops;
             for (const l of childLists(b)) visit(l.blocks, inner);
         }
@@ -670,9 +794,48 @@ function dropHoisted(doc: Doc) {
     const plan = planDeclarations(doc);
     const declaredIn = new Map<string, string>();
     for (const key of plan.declareAt.keys()) declaredIn.set(key.slice(key.indexOf(':') + 1), loopsOf.get(key.slice(0, key.indexOf(':')))!);
-    for (const [id, names] of plan.hoistBefore) for (const { name } of names) declaredIn.set(name, loopsOf.get(id)!);
+    const generated = new Map<string, string>();
+    for (const [id, names] of plan.hoistBefore) for (const { name, shape } of names) { declaredIn.set(name, loopsOf.get(id)!); generated.set(name, hoistedType(shape)); }
     const gone = new Set(dropped.filter(d => declaredIn.get(d.name) === d.loops).map(d => d.block));
+    // The declaration's type goes to the step that saves the value first, unless it's the one written anyway.
+    for (const d of dropped) {
+        if (!gone.has(d.block) || !d.type || (languageOf(doc) === 'typescript' && sameType(d.type, generated.get(d.name) ?? ''))) continue;
+        let found = false;
+        walk(doc.body, b => {
+            if (found || !((b.kind === 'set' && b.name === d.name) || ((b.kind === 'call' || b.kind === 'event') && b.saveAs === d.name))) return;
+            b.type ??= d.type;
+            found = true;
+        });
+    }
     for (const d of dropped) if (!gone.has(d.block)) d.list.splice(0, d.list.length, ...d.original.filter(b => !gone.has(b)));
+}
+
+/** A comment's text, without its markers. */
+function commentText(c: t.Comment): string {
+    return c.type === 'CommentLine' ? c.value.replace(/^ /, '') : c.value.replace(/^\*?\s*/, '').replace(/\n\s*\*\s?/g, '\n').trim();
+}
+
+/** Whether two types are the same but for spaces and separators. */
+const sameType = (a: string, b: string) => {
+    const plain = (type: string) => type.replace(/[\s;,]+/g, ' ').replace(/ ?([{}<>:?|()[\]]) ?/g, '$1').trim();
+    return plain(a) === plain(b);
+};
+
+/** What a JSDoc comment says besides the types of the inputs, which are written again. */
+function proseOf(jsDoc: string): string[] {
+    let text = jsDoc.replace(/^\*/, '').replace(/\n\s*\*[ ]?/g, '\n');
+    for (let at = text.search(/@param\s*\{/); at >= 0; at = text.search(/@param\s*\{/)) {
+        let i = text.indexOf('{', at);
+        for (let depth = 0; i < text.length; i++) { if (text[i] === '{') depth++; else if (text[i] === '}' && --depth === 0) break; }
+        const rest = text.slice(i + 1);
+        // Its name, then what it says about the input, if anything.
+        const m = /^\s*(\[[^\]\n]*\]|[\w$.]+)[ \t]*(?:-[ \t]*)?([^\n]*)/.exec(rest);
+        text = text.slice(0, at) + (m?.[2] ? `${m[1].replace(/^\[|[=\]].*$/g, '')}: ${m[2]}` : '') + rest.slice(m?.[0].length ?? 0);
+    }
+    const lines = text.split('\n').map(l => l.trimEnd());
+    while (lines.length && !lines[0].trim()) lines.shift();
+    while (lines.length && !lines[lines.length - 1].trim()) lines.pop();
+    return lines.filter((l, i) => l.trim() || lines[i - 1]?.trim());
 }
 
 /** The type in `@param {type} name` (or `[name=default]`), with nested braces. */
