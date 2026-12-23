@@ -14,6 +14,7 @@ import { carryLayout, describeDuration, emptyDoc, eventSample, findBlock, langua
 import { parseCode, ParseError } from './designer/parse';
 import { RunSession, type CompiledScript } from './designer/run-session';
 import { StripError, stripTypes } from './designer/strip-types';
+import { toJavaScript } from './designer/to-javascript';
 import { allTemplates, scriptTemplates, workflowTemplates, type Template } from './designer/templates';
 import { blockAt, mapTrace, type TraceCall } from './designer/trace';
 import { itemFor, summarize, textOf } from './designer/ui/blocks';
@@ -356,7 +357,8 @@ function changeKind(next: { mode?: Mode; language?: Language }) {
     if (codePending) codeEdited.flush();
     if (codeError) { toast(`Fix the code first: ${codeError}`); return; }
     const before = designer.allProblems.filter(p => p.severity === 'error').length;
-    setDoc({ ...structuredClone(doc), language: languageOf(doc), ...next }, 'edit', false);
+    const from = next.language === 'javascript' && languageOf(doc) === 'typescript' ? toJavaScript(doc) : structuredClone(doc);
+    setDoc({ ...from, language: languageOf(doc), ...next }, 'edit', false);
     const after = designer.allProblems.filter(p => p.severity === 'error').length;
     const what = next.mode ? (next.mode === 'workflow' ? 'a workflow' : 'a script') : (next.language === 'typescript' ? 'TypeScript' : 'JavaScript');
     toast(after > before ? `Now ${what}. ${plural(after - before, 'step')} to fix: see the red cards.` : `Now ${what}. Undo switches it back.`, after <= before);

@@ -781,3 +781,18 @@ test('dragging the canvas stops a little past the flow too', async ({ page }) =>
     expect(top).toBeGreaterThan(100);
     expect(top).toBeLessThan(140);
 });
+
+test('TypeScript with its own types still runs as JavaScript', async ({ page }) => {
+    await page.goto(url);
+    const gallery = page.locator('.gallery');
+    await gallery.getByRole('radio', { name: 'TypeScript' }).click();
+    await gallery.locator('summary', { hasText: 'Open hand-written code' }).click();
+    await gallery.locator('.paste-code').fill("type Kind = 'a' | 'b';\n\nasync function main() {\n    const [kind]: Kind[] = ['b'];\n    return kind;\n}");
+    await gallery.getByRole('button', { name: 'Open', exact: true }).click();
+    await expect(page.locator('.mode-badge')).toContainText('TypeScript');
+    await page.locator('.mode-badge').click();
+    await page.locator('.kind-popover').getByRole('button', { name: /JavaScript/ }).click();
+    await expect(page.locator('.mode-badge')).toContainText('JavaScript');
+    await startRun(page);
+    await expect(page.locator('.status-pill')).toHaveText(/Finished/);
+});

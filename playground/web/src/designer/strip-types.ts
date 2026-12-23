@@ -9,12 +9,16 @@ export class StripError extends Error {
     constructor(message: string, offset: number) { super(message); this.offset = offset; }
 }
 
-export function stripTypes(code: string): string {
+/** `remove`: takes the types out instead of blanking them, for code people go on to read. Offsets change. */
+export function stripTypes(code: string, { remove = false } = {}): string {
     const ast = parse(code, { sourceType: 'unambiguous', plugins: ['typescript'], errorRecovery: false, createParenthesizedExpressions: true });
     const chars = code.split('');
     const blank = (start: number, end: number, newlines = false) => {
+        if (remove) { chars.fill('', start, end); return; }
         for (let i = start; i < end; i++) if (newlines || (chars[i] !== '\n' && chars[i] !== '\r')) chars[i] = ' ';
     };
+    /** A statement that's only types. Removing it takes the lines after it too. */
+    const drop = (node: t.Node) => blank(node.start!, remove ? node.end! + /^\s*/.exec(code.slice(node.end!))![0].length : node.end!);
     const visit = (node: t.Node | null | undefined) => {
         if (!node || typeof node.type !== 'string') return;
         switch (node.type) {
@@ -22,13 +26,13 @@ export function stripTypes(code: string): string {
             case 'TSTypeAliasDeclaration':
             case 'TSDeclareFunction':
             case 'TSDeclareMethod':
-                blank(node.start!, node.end!);
+                drop(node);
                 return;
             case 'TSModuleDeclaration':
-                if (node.declare) { blank(node.start!, node.end!); return; }
+                if (node.declare) { drop(node); return; }
                 throw new StripError('Namespaces aren\'t supported here. Use plain objects and functions.', node.start!);
             case 'TSEnumDeclaration':
-                if (node.declare) { blank(node.start!, node.end!); return; }
+                if (node.declare) { drop(node); return; }
                 throw new StripError('Enums aren\'t supported here. Use an object, or a union of strings.', node.start!);
             case 'TSParameterProperty':
                 throw new StripError('Parameter properties aren\'t supported here. Assign the field in the constructor.', node.start!);
@@ -36,20 +40,20 @@ export function stripTypes(code: string): string {
             case 'TSExportAssignment':
                 throw new StripError('This TypeScript module syntax isn\'t supported here.', node.start!);
             case 'VariableDeclaration':
-                if (node.declare) { blank(node.start!, node.end!); return; }
+                if (node.declare) { drop(node); return; }
                 break;
             case 'ClassDeclaration':
-                if (node.declare) { blank(node.start!, node.end!); return; }
+                if (node.declare) { drop(node); return; }
                 if (node.abstract) blank(node.start!, node.start! + 'abstract'.length);
                 break;
             case 'ExportNamedDeclaration':
                 if (node.exportKind === 'type' || (node.declaration && /^TS(Interface|TypeAlias)Declaration$|^TSDeclareFunction$/.test(node.declaration.type))) {
-                    blank(node.start!, node.end!);
+                    drop(node);
                     return;
                 }
                 break;
             case 'ImportDeclaration':
-                if (node.importKind === 'type') { blank(node.start!, node.end!); return; }
+                if (node.importKind === 'type') { drop(node); return; }
                 break;
             case 'TSTypeAnnotation':
             case 'TSTypeParameterDeclaration':
