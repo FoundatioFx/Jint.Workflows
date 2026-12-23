@@ -115,7 +115,7 @@ If you call `SetScript(script, entryPoint)` once, use `Run(...)` / `Resume(...)`
 
 Configure a `WorkflowEngine` once (registrations, `EnableFetch`, limits) and then share it: concurrent runs on one instance are safe. Don't register functions while runs are in flight.
 
-`WorkflowRunOptions.LiveArgs` passes CLR objects to the entry function without serializing them, for arguments whose methods the script calls. They aren't persisted, so pass them again on every resume. After `continueAsNew(...)` with arguments, the next run gets those instead; without any, it takes the live ones again.
+`WorkflowRunOptions.LiveArgs` passes CLR objects to the entry function without serializing them, for arguments whose methods the script calls. They aren't persisted, so pass them again on every resume. See [Passing .NET Objects](./live-objects). After `continueAsNew(...)` with arguments, the next run gets those instead; without any, it takes the live ones again.
 
 ## Trimmed and Native AOT apps
 
