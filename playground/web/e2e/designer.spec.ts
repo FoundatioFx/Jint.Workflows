@@ -738,3 +738,46 @@ test('scrolling stops a little past the flow', async ({ page }) => {
         }
     }
 });
+
+test('dragging a card to the edge scrolls along, and the limits follow the card', async ({ page }) => {
+    await open(page);
+    await page.waitForTimeout(400);
+    const canvas = (await page.locator('.canvas').boundingBox())!;
+    const from = await box(page, 'Classify text');
+    await dragCard(page, 'Classify text', canvas.x + 8 - from.x - 60, 0);
+    // Held at the edge, it keeps going.
+    const offset = () => page.locator('.card', { hasText: 'Classify text' }).evaluate(c => Number(/translate\((-?[\d.]+)px/.exec((c as HTMLElement).style.transform)![1]));
+    await expect.poll(offset).toBeLessThan(-1500);
+    await page.mouse.up();
+    const at = await offset();
+    await page.waitForTimeout(200);
+    expect(await offset()).toBeCloseTo(at, 0);
+    // The far card can be scrolled to, with a little room past it and no more. So can the other end.
+    await page.mouse.move(canvas.x + canvas.width / 2, canvas.y + canvas.height / 2);
+    await page.mouse.wheel(-20000, 0);
+    await expect.poll(async () => (await box(page, 'Classify text')).x - canvas.x).toBeGreaterThan(100);
+    expect((await box(page, 'Classify text')).x - canvas.x).toBeLessThan(180);
+    await page.mouse.wheel(20000, 0);
+    await expect(card(page, 'Ask AI').first()).toBeInViewport();
+    // Put back, the limits are what they were.
+    await page.getByRole('button', { name: 'Auto arrange' }).click();
+    await page.mouse.move(canvas.x + canvas.width / 2, canvas.y + canvas.height / 2);
+    await page.mouse.wheel(-20000, 0);
+    await expect(card(page, 'Ask AI').first()).toBeInViewport();
+});
+
+test('dragging the canvas stops a little past the flow too', async ({ page }) => {
+    await open(page);
+    await page.waitForTimeout(400);
+    const canvas = (await page.locator('.canvas').boundingBox())!;
+    const x = canvas.x + canvas.width - 20;
+    for (let i = 0; i < 6; i++) {
+        await page.mouse.move(x, canvas.y + 40);
+        await page.mouse.down();
+        await page.mouse.move(x, canvas.y + 640, { steps: 3 });
+        await page.mouse.up();
+    }
+    const top = (await page.locator('.start-card').boundingBox())!.y - canvas.y;
+    expect(top).toBeGreaterThan(100);
+    expect(top).toBeLessThan(140);
+});

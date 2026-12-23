@@ -14,6 +14,8 @@ const GAP = 46;
 const HGAP = 34;
 const LABEL_H = 26;
 const FRAME_PAD = 20;
+/** How close to the edge of the view a dragged card scrolls it. */
+const EDGE = 48;
 
 export interface Slot { list: Block[]; index: number }
 
@@ -670,8 +672,27 @@ export class Canvas {
         const others = [...this.rects].filter(([key]) => this.cards.has(key) && !carried.has(key)).map(([, r]) => ({ ...r }));
         let last = down;
         let frame = 0;
+        let drawn = '';
+        /** How hard the pointer pushes on an edge of the view, from -1 to 1. */
+        const push = (at: number, from: number, to: number) => at < from + EDGE ? -Math.min(1, (from + EDGE - at) / EDGE) : at > to - EDGE ? Math.min(1, (at - to + EDGE) / EDGE) : 0;
+        const pushes = (e: PointerEvent) => { const box = this.el.getBoundingClientRect(); return [push(e.clientX, box.left, box.right), push(e.clientY, box.top, box.bottom)]; };
+        const held = pushes(down);
+        let time = 0;
+        const follow = (now: number) => {
+            frame = requestAnimationFrame(follow);
+            const passed = Math.min(50, now - (time || now));
+            time = now;
+            // At an edge the canvas scrolls along, so a card can go further than what's in view. A card picked up there waits until it's pushed on.
+            const [dx, dy] = pushes(last).map((p, i) => p * held[i] > 0 ? Math.sign(p) * Math.max(0, Math.abs(p) - Math.abs(held[i])) : p);
+            if (dx || dy) {
+                this.tx -= dx * passed * 0.9;
+                this.ty -= dy * passed * 0.9;
+                this.apply();
+            }
+            if (drawn !== [last.clientX, last.clientY, this.tx, this.ty, this.zoom].join()) draw();
+        };
         const draw = () => {
-            frame = 0;
+            drawn = [last.clientX, last.clientY, this.tx, this.ty, this.zoom].join();
             const [x, y] = at(last);
             const near = 7 / this.zoom;
             const snap = (v: number, to: number[]) => { const best = to.reduce((a, b) => Math.abs(b - v) < Math.abs(a - v) ? b : a, Infinity); return Math.abs(best - v) < near ? best : v; };
@@ -695,7 +716,8 @@ export class Canvas {
                 this.el.classList.add('dragging', 'moving');
                 card.classList.add('drag-source');
                 draw();
-            } else if (!frame) frame = requestAnimationFrame(draw);
+                frame = requestAnimationFrame(follow);
+            }
         };
         const stop = () => {
             cancelAnimationFrame(frame);
@@ -722,7 +744,7 @@ export class Canvas {
             else this.host.place(id, done.offset);
             this.host.select(id);
         };
-        const cancel = () => { const moved = !!this.moving; stop(); if (moved) this.arrange(); };
+        const cancel = () => { const moved = !!this.moving; stop(); if (moved) { this.arrange(); this.apply(); } };
         const key = (e: KeyboardEvent) => { if (e.key === 'Escape' && this.moving) { e.stopPropagation(); e.preventDefault(); cancel(); } };
         window.addEventListener('pointermove', move);
         window.addEventListener('pointerup', up);
