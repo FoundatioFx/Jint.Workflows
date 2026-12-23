@@ -39,9 +39,13 @@ public class LiveContextTests
         public async Task<object?> GetQuote(string sku)
         {
             Quotes++;
-            await Task.Delay(1);
+            await Task.Yield();
             return sku + ": 10";
         }
+
+        public Task<object?> GetSlowQuote(string sku) => new TaskCompletionSource<object?>(sku).Task;
+
+        public Task<object?> GetCachedQuote(string sku) => Task.FromResult<object?>(sku + ": 10");
 
         public void Fail() => throw new InvalidOperationException("not allowed");
     }
@@ -167,11 +171,12 @@ public class LiveContextTests
     }
 
     [Fact]
-    public void AwaitingATaskFromTheContext_Faults_AndWorksAsAStep()
+    public void AwaitingATaskFromTheContext_FaultsUnlessItIsFinished_AndWorksAsAStep()
     {
-        var direct = Start("async function main(ctx) { return await ctx.getQuote('a1'); }", new OrderContext());
+        var direct = Start("async function main(ctx) { return await ctx.getSlowQuote('a1'); }", new OrderContext());
         Assert.Equal(WorkflowStatus.Faulted, direct.Status);
         Assert.Contains("registered", direct.Exception!.Message);
+        Assert.Equal("a1: 10", Start("async function main(ctx) { return await ctx.getCachedQuote('a1'); }", new OrderContext()).Value!.AsString());
 
         const string script = "async function main(ctx) { const q = await getQuote('a1'); await pause(); return q; }";
         var (before, after) = (new OrderContext(), new OrderContext());

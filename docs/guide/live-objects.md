@@ -93,7 +93,12 @@ Adding a step before a point where runs are waiting is an [unsafe edit](./versio
 
 ## Async methods
 
-A script can only wait for registered steps and suspend functions. Awaiting a method that returns a `Task` doesn't work: with Jint's `TaskInterop` on, the run faults, and without it the script gets the `Task` object. Register the method as a step instead:
+A script can only wait for registered steps and suspend functions. Don't await a method that returns a `Task`:
+
+- With Jint's `TaskInterop` on, it works only when the task finishes before the script has nothing else to do, such as when the data is cached. Otherwise the run faults. So it can pass your tests and fail in production.
+- Without `TaskInterop`, the script gets the `Task` object instead of its result.
+
+Register the method as a step instead:
 
 ```csharp
 workflow.RegisterStepFunction("getQuote", async (args, ct) =>
