@@ -69,6 +69,7 @@ export default defineConfig({
           items: [
             { text: 'Step Functions', link: '/guide/step-functions' },
             { text: 'Suspending Execution', link: '/guide/suspending' },
+            { text: 'Passing .NET Objects', link: '/guide/live-objects' },
             { text: 'HTTP with fetch', link: '/guide/fetch' },
             { text: 'Continue As New', link: '/guide/continue-as-new' }
           ]
