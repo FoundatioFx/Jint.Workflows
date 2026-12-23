@@ -796,3 +796,35 @@ test('TypeScript with its own types still runs as JavaScript', async ({ page }) 
     await startRun(page);
     await expect(page.locator('.status-pill')).toHaveText(/Finished/);
 });
+
+test('selecting a card brings it in front of the ones it overlaps', async ({ page }) => {
+    await open(page);
+    await page.waitForTimeout(400);
+    // "Classify text" onto the right part of "Ask AI", which leaves the left part of that to click.
+    const [a, b] = [await box(page, 'Classify text'), await box(page, 'Ask AI')];
+    await dragCard(page, 'Classify text', b.x - a.x + 70, b.y - a.y + 30);
+    await page.mouse.up();
+    const over = await box(page, 'Classify text');
+    const front = () => page.evaluate(([x, y]) => document.elementFromPoint(x, y)?.closest('.card')?.querySelector('.card-title')?.textContent, [over.x + 30, over.y + 30]);
+    expect(await front()).toBe('Classify text');
+    const click = (r: { x: number; y: number }) => page.mouse.click(r.x + 20, r.y + 14);
+    await click(b);
+    expect(await front()).toBe('Ask AI');
+    // It stays in front when nothing is selected, and after an edit draws the cards again.
+    await page.keyboard.press('Escape');
+    expect(await front()).toBe('Ask AI');
+    await page.keyboard.press('ArrowDown');
+    await page.keyboard.press('Shift+ArrowRight');
+    expect(await front()).toBe('Ask AI');
+    // And back to the other one.
+    await page.mouse.click(over.x + over.width - 15, over.y + over.height - 6);
+    expect(await front()).toBe('Classify text');
+    // However many were picked, the form a run waits on is above them.
+    for (let i = 0; i < 8; i++) await page.keyboard.press('ArrowDown');
+    await startRun(page);
+    const bubble = page.locator('.bubble.waiting');
+    await expect(bubble).toBeVisible();
+    const z = await page.evaluate(() => ({ form: Number(getComputedStyle(document.querySelector('.run-bubble')!).zIndex), cards: Math.max(...[...document.querySelectorAll('.card')].map(c => Number(getComputedStyle(c).zIndex) || 0)) }));
+    expect(z.cards).toBeGreaterThan(5);
+    expect(z.form).toBeGreaterThan(z.cards);
+});

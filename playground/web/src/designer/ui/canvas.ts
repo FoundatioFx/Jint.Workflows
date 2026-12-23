@@ -573,8 +573,15 @@ export class Canvas {
 
     // ---- Selection and viewport ----
 
+    /** Cards that were selected, the last one on top: where cards overlap, the one picked comes to the front and stays there. */
+    private raised: string[] = [];
+
     updateSelection() {
         const selected = this.host.selected();
+        this.raised = this.raised.filter(id => id !== selected && this.cards.has(id));
+        if (selected && this.cards.has(selected)) this.raised.push(selected);
+        // Above the lines' "+" buttons and labels, which are at 1.
+        this.raised.forEach((id, i) => { this.cards.get(id)!.style.zIndex = String(i + 2); });
         for (const [id, card] of this.cards) { card.classList.toggle('selected', id === selected); if (id === selected) card.setAttribute('aria-current', 'true'); else card.removeAttribute('aria-current'); }
     }
 
