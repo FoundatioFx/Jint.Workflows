@@ -139,7 +139,7 @@ button.mode-badge:disabled { cursor: default; opacity: .8; }
 .card:hover { border-color: var(--border-strong); box-shadow: var(--shadow-lg); }
 .card.selected { border-color: var(--brand); box-shadow: 0 0 0 3px color-mix(in srgb, var(--brand) 25%, transparent), var(--shadow-lg); }
 .card.has-error { border-color: color-mix(in srgb, var(--fail) 55%, var(--border)); }
-.card.drag-source { z-index: 1; cursor: grabbing; box-shadow: var(--shadow-lg); border-color: var(--brand); }
+.card.drag-source { z-index: 9998 !important; cursor: grabbing; box-shadow: var(--shadow-lg); border-color: var(--brand); }
 .canvas.moving { cursor: grabbing; }
 .card-head { display: flex; align-items: center; gap: 8px; min-height: 26px; }
 .card-icon { width: 26px; height: 26px; flex: none; display: grid; place-items: center; border-radius: 7px; background: color-mix(in srgb, var(--accent) 15%, transparent); color: color-mix(in srgb, var(--accent) 85%, var(--text)); font-size: 14px; }
@@ -173,9 +173,9 @@ button.mode-badge:disabled { cursor: default; opacity: .8; }
 .first-step span { display: flex; flex-direction: column; }
 .first-step .muted { font-size: 12px; }
 .first-step:hover:not(:disabled) { background: color-mix(in srgb, var(--brand) 18%, var(--panel)); border-color: var(--brand); }
-.slot { position: absolute; left: 0; top: 0; width: 24px; height: 24px; padding: 0; border-radius: 50%; display: grid; place-items: center; font-size: 16px; line-height: 1; color: var(--faint); background: var(--panel); border: 1.5px solid var(--border-strong); opacity: .9; transition: transform .12s, opacity .12s, background .12s; z-index: 2; }
+.slot { position: absolute; left: 0; top: 0; width: 24px; height: 24px; padding: 0; border-radius: 50%; display: grid; place-items: center; font-size: 16px; line-height: 1; color: var(--faint); background: var(--panel); border: 1.5px solid var(--border-strong); opacity: .9; transition: transform .12s, opacity .12s, background .12s; z-index: 1; }
 .slot:hover { color: var(--on-brand); background: var(--brand); border-color: var(--brand); transform: scale(1.18); opacity: 1; }
-.canvas.dragging .slot { width: 30px; height: 30px; margin: -3px; border-style: dashed; border-color: var(--brand); color: var(--brand); }
+.canvas.dragging .slot { z-index: 9999; width: 30px; height: 30px; margin: -3px; border-style: dashed; border-color: var(--brand); color: var(--brand); }
 .slot.drop-target { background: var(--brand) !important; color: var(--on-brand) !important; transform: scale(1.35); }
 
 /* ---- Run view on the canvas ---- */
@@ -196,7 +196,7 @@ button.mode-badge:disabled { cursor: default; opacity: .8; }
 .run-mode .card.replayed .card-status.done::before { content: '↺'; font-weight: 400; opacity: .8; }
 @keyframes pulse { 50% { box-shadow: 0 0 0 9px color-mix(in srgb, var(--run) 8%, transparent), var(--shadow-lg); } }
 @keyframes spin { to { transform: rotate(360deg); } }
-.run-bubble { position: absolute; left: 0; top: 0; width: 300px; transform-origin: 0 0; z-index: 5; cursor: default; }
+.run-bubble { position: absolute; left: 0; top: 0; width: 300px; transform-origin: 0 0; z-index: 9999; cursor: default; }
 .bubble { background: var(--panel); border: 1px solid var(--border-strong); border-radius: 12px; padding: 12px 14px; box-shadow: var(--shadow-lg); position: relative; }
 .bubble::before { content: ''; position: absolute; left: -7px; top: 18px; width: 12px; height: 12px; background: inherit; border-left: 1px solid var(--border-strong); border-bottom: 1px solid var(--border-strong); transform: rotate(45deg); }
 .run-bubble.below::before, .run-bubble.below .bubble::before { display: none; }
