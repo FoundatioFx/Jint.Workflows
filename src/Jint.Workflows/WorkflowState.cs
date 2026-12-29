@@ -126,6 +126,7 @@ internal sealed class JournalEntryConverter : JsonConverter<JournalEntry>
                 if (property == "result") result = "null";
                 continue;
             }
+
             switch (property)
             {
                 case "type": type = reader.GetString(); break;
@@ -154,6 +155,7 @@ internal sealed class JournalEntryConverter : JsonConverter<JournalEntry>
             if (type == JournalEntry.StepErrorType) error ??= legacyResult;
             else result ??= legacyResult;
         }
+
         return new JournalEntry(type, name ?? "", result, seq, atMs, resumeAt, eventNames, attempt, error, code);
     }
 
@@ -167,6 +169,7 @@ internal sealed class JournalEntryConverter : JsonConverter<JournalEntry>
             writer.WritePropertyName("result");
             writer.WriteRawValue(value.ResultJson);
         }
+
         if (value.Error is not null) writer.WriteString("error", value.Error);
         if (value.Code is not null) writer.WriteString("code", value.Code);
         if (value.Seq is { } seq) writer.WriteNumber("seq", seq);
@@ -178,6 +181,7 @@ internal sealed class JournalEntryConverter : JsonConverter<JournalEntry>
             foreach (var n in names) writer.WriteStringValue(n);
             writer.WriteEndArray();
         }
+
         if (value.Attempt != 0) writer.WriteNumber("attempt", value.Attempt);
         writer.WriteEndObject();
     }
@@ -286,6 +290,7 @@ public sealed class WorkflowState
             if (!doc.RootElement.TryGetProperty(required, out var value) || value.ValueKind == JsonValueKind.Null)
                 throw new JsonException($"This isn't a saved workflow state: '{required}' is missing.");
         }
+
         if (doc.RootElement.TryGetProperty("version", out var versionEl))
         {
             var version = versionEl.GetInt32();

@@ -66,6 +66,7 @@ internal static class StepTasks
             if (type.GetGenericArguments()[0].FullName == "System.Threading.Tasks.VoidTaskResult") return null;
             return Member(type.GetProperty(nameof(Task<int>.Result))?.GetMethod, type).Invoke(task, null);
         }
+
         return null;
     }
 

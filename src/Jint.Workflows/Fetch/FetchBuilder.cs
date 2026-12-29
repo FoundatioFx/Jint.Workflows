@@ -58,6 +58,7 @@ public sealed class FetchBuilder
             ArgumentException.ThrowIfNullOrWhiteSpace(host, nameof(hosts));
             _allowedHosts.Add(ParseHostEntry(host));
         }
+
         return this;
     }
 
@@ -105,6 +106,7 @@ public sealed class FetchBuilder
         {
             return (Invalid(), null);
         }
+
         return (wildcard ? "*." + ascii : ascii, port);
     }
 
@@ -192,6 +194,7 @@ public sealed class FetchBuilder
                 : host == allowed;
             if (hostMatches && portMatches) return true;
         }
+
         return false;
     }
 }

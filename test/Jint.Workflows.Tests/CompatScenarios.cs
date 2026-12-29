@@ -118,6 +118,7 @@ public static class Harness
             return e.RunWorkflow(s.Script, s.Entry, liveArgs: LiveArgs(log));
 #endif
         }
+
         return e.RunWorkflow(s.Script, s.Entry, s.Args);
     }
 
@@ -134,6 +135,7 @@ public static class Harness
                     return e.ResumeWorkflow(s.Script, state, liveArgs: LiveArgs(log), resumeValue: a.Value);
 #endif
                 }
+
                 return e.ResumeWorkflow(s.Script, state, a.Value);
 #if !V01
             case "event":

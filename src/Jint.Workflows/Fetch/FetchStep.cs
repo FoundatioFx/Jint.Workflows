@@ -32,6 +32,7 @@ internal static class FetchStep
         {
             if (c > 0x7E || c <= 0x20 || "\"(),/:;<=>?@[\\]{}".Contains(c)) return false;
         }
+
         return true;
     }
 
@@ -59,6 +60,7 @@ internal static class FetchStep
                 ? new Uri(client.BaseAddress, uri)
                 : throw new FetchBlockedException($"fetch: '{url}' is a relative URL and the HttpClient has no BaseAddress.");
         }
+
         if (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps)
             throw new FetchBlockedException($"fetch: the '{uri.Scheme}' scheme is not supported.");
         if (uri.UserInfo.Length > 0)
@@ -160,6 +162,7 @@ internal static class FetchStep
                 throw new FetchBlockedException($"fetch: the request to '{fetch.Uri}' was blocked by a request filter.");
             }
         }
+
         return request;
     }
 
@@ -232,6 +235,7 @@ internal static class FetchStep
                 // FetchHandlers.CreatePublicNetworkOnly() refused the address: final, like a blocked host.
                 throw new FetchBlockedException("fetch: " + refusal.Message);
             }
+
             using var response = sent;
 
             // A handler that follows redirects itself skips the per-hop checks below; at
@@ -273,6 +277,7 @@ internal static class FetchStep
                     headers.Remove("authorization");
                     headers.Remove("cookie");
                 }
+
                 fetch = new FetchRequest(method, next, headers, body);
                 continue;
             }
@@ -285,6 +290,7 @@ internal static class FetchStep
                 if (s_hiddenResponseHeaders.Contains(h.Key)) continue;
                 respHeaders[h.Key.ToLowerInvariant()] = string.Join(", ", h.Value);
             }
+
             foreach (var h in response.Content.Headers)
             {
                 respHeaders[h.Key.ToLowerInvariant()] = string.Join(", ", h.Value);
@@ -338,6 +344,7 @@ internal static class FetchStep
         {
             if (ex is NonPublicAddressException refusal) return refusal;
         }
+
         return null;
     }
 
@@ -369,6 +376,7 @@ internal static class FetchStep
                 }
             }
         }
+
         return result;
     }
 

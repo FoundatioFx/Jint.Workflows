@@ -157,6 +157,7 @@ internal sealed class WorkflowTracker
                 $"The workflow's results are {_storedBytes} bytes, over its state limit of {max}. Keep step results small, or use continueAsNew() to start a fresh journal.");
             return false;
         }
+
         return true;
     }
 
@@ -211,6 +212,7 @@ internal sealed class WorkflowTracker
                 // Still waiting: keep the original resume time instead of recomputing it.
                 _pending[slot] = new SuspensionInfo(name, clrArgs, entry.ResumeAt, eventNames: entry.EventNames, id: slot);
             }
+
             return Register(slot);
         }
 
@@ -235,6 +237,7 @@ internal sealed class WorkflowTracker
                 throw TypeError(message);
             }
         }
+
         NewJournal.Add(new JournalEntry(JournalEntry.SuspendType, name, null, resumeAt: resumeAt, eventNames: eventNames));
         _pending[slot] = new SuspensionInfo(name, clrArgs, resumeAt, eventNames: eventNames, id: slot);
         return Register(slot);
@@ -264,6 +267,7 @@ internal sealed class WorkflowTracker
                     NewJournal[slot] = new JournalEntry(JournalEntry.StepType, name, null);
                     StartStep(slot, name, clrArgs);
                 }
+
                 return legacyPromise;
             }
 
@@ -288,8 +292,10 @@ internal sealed class WorkflowTracker
                 {
                     NewJournal[slot] = new JournalEntry(JournalEntry.StepType, name, null, attempt: entry.Attempt);
                 }
+
                 StartStep(slot, name, clrArgs);
             }
+
             return promise;
         }
 
@@ -353,6 +359,7 @@ internal sealed class WorkflowTracker
                 throw new ArgumentException("event names must be non-empty strings.");
             list.Add(s);
         }
+
         if (list.Count == 0) throw new ArgumentException("waitForEvent needs at least one event name.");
         return list;
     }
@@ -467,6 +474,7 @@ internal sealed class WorkflowTracker
         {
             _nextDelivery++;
         }
+
         if (!HasRecordedResults) return false;
 
         var slot = _deliveryOrder[_nextDelivery];
@@ -491,6 +499,7 @@ internal sealed class WorkflowTracker
                 ? JsValue.Undefined
                 : WorkflowEngine.ParseJsonToJsValue(_engine, entry.ResultJson), rejected: false);
         }
+
         return true;
     }
 
@@ -537,6 +546,7 @@ internal sealed class WorkflowTracker
         {
             if (task.IsCompleted && (first is null || slot < first)) first = slot;
         }
+
         return first;
     }
 
@@ -583,8 +593,10 @@ internal sealed class WorkflowTracker
                 {
                     message = $"Step '{DisplayName(name)}' failed. (The error message callback threw {filterEx.GetType().Name}.)";
                 }
+
                 Fail(message, null);
             }
+
             return;
         }
 
@@ -647,6 +659,7 @@ internal sealed class WorkflowTracker
             if (_legacyRetrySlots.Contains(slot)) continue;
             throw Incompatible(slot, _journal[slot].Type, _journal[slot].Name, JournalCompatibilityException.None, "");
         }
+
         EnsurePendingSlotsScheduled();
     }
 
@@ -669,6 +682,7 @@ internal sealed class WorkflowTracker
             {
                 // Abandoned steps' failures and cancellations don't matter.
             }
+
             _inflight.Clear();
             _inflightArgs.Clear();
         }
