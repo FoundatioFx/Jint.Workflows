@@ -1573,6 +1573,7 @@ public class WorkflowTests
             if (e is T t) return t;
             e = e.InnerException;
         }
+
         return null;
     }
 

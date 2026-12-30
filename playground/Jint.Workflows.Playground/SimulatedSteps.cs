@@ -136,6 +136,7 @@ internal static class SimulatedSteps
     {
         var hash = 2166136261u;
         foreach (var b in Encoding.UTF8.GetBytes(value)) { hash ^= b; hash *= 16777619u; }
+
         return hash.ToString("x8", CultureInfo.InvariantCulture);
     }
 

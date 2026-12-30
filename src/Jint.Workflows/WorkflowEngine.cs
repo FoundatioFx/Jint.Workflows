@@ -249,6 +249,7 @@ public sealed class WorkflowEngine
             {
                 return DurationParser.Parse(args[1], _timeProvider);
             }
+
             return null;
         });
 
@@ -357,6 +358,7 @@ public sealed class WorkflowEngine
                     $"A {arg.GetType().Name} was passed as a workflow argument. Pass cancellation and other settings in WorkflowRunOptions, before the arguments.",
                     nameof(args));
         }
+
         if (options.LiveArgs is not null && args.Length > 0)
             throw new ArgumentException("Pass either JSON arguments or WorkflowRunOptions.LiveArgs, not both.", nameof(args));
 
@@ -543,6 +545,7 @@ public sealed class WorkflowEngine
             journal = MovePendingSlot(journal, journal.Count - 1, actualSlot);
             result = await ExecuteWorkflowAsync(script, CopyState(state, journal), options, dryRun: true, legacyJournal: true).ConfigureAwait(false);
         }
+
         return new ReplayResult(result.Status == WorkflowStatus.Faulted ? result.Exception : null);
     }
 
@@ -565,6 +568,7 @@ public sealed class WorkflowEngine
         {
             return WorkflowResult.Faulted(jex);
         }
+
         return WorkflowResult.Completed(JsValue.Undefined);
     }
 
@@ -613,6 +617,7 @@ public sealed class WorkflowEngine
                 return slot;
             }
         }
+
         return null;
     }
 
@@ -660,6 +665,7 @@ public sealed class WorkflowEngine
             journal = MovePendingSlot(journal, slot, actualSlot);
             result = await ExecuteWorkflowAsync(script, PrepareResume(state, journal, actualSlot, resumeValue), options, actualSlot, legacyJournal: true).ConfigureAwait(false);
         }
+
         return result;
     }
 
@@ -910,6 +916,7 @@ public sealed class WorkflowEngine
                     return WorkflowResult.Faulted(new WorkflowLimitExceededException(
                         $"The continueAsNew state would be {nextSize} bytes, over the limit of {maxNext}. Pass smaller arguments to continueAsNew()."));
                 }
+
                 return WorkflowResult.ContinuedAsNew(continuedState);
             }
 
@@ -1096,6 +1103,7 @@ public sealed class WorkflowEngine
             hash ^= b;
             hash *= 16777619u;
         }
+
         var seed = unchecked((int)hash);
         return seed == 0 ? 0x5EED : seed;
     }
@@ -1130,6 +1138,7 @@ public sealed class WorkflowEngine
                 {
                     orig.Call(JsValue.Undefined, args);
                 }
+
                 return JsValue.Undefined;
             });
             newConsole.Set(name, wrapper);
@@ -1193,6 +1202,7 @@ public sealed class WorkflowEngine
         {
             result[i] = arr.Get(i);
         }
+
         return result;
     }
 }

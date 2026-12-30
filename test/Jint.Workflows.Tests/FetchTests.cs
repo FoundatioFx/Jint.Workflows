@@ -27,6 +27,7 @@ public class FetchTests
             {
                 bodyCopy = await request.Content.ReadAsStringAsync(cancellationToken);
             }
+
             Requests.Add(new HttpRequestMessage(request.Method, request.RequestUri)
             {
                 Content = bodyCopy is null ? null : new StringContent(bodyCopy, Encoding.UTF8, request.Content!.Headers.ContentType?.MediaType ?? "text/plain"),
@@ -35,6 +36,7 @@ public class FetchTests
             {
                 Requests[^1].Headers.TryAddWithoutValidation(h.Key, h.Value);
             }
+
             return await _respond(request, cancellationToken);
         }
     }

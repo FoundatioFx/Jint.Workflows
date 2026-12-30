@@ -113,6 +113,7 @@ public sealed class WorkflowFaultedException : Exception
                 if (desc == Jint.Runtime.Descriptors.PropertyDescriptor.Undefined) continue;
                 return desc.IsDataDescriptor() && desc.Value.IsString() ? desc.Value.AsString() : null;
             }
+
             return null;
         }
 

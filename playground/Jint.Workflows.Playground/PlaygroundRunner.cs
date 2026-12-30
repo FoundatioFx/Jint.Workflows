@@ -161,6 +161,7 @@ internal static class PlaygroundRunner
             tracer.Flush();
             response.Trace = tracer.Result();
         }
+
         response.Logs = logs;
         response.NowMs = clock.NowMs;
         response.ElapsedMs = Math.Round(stopwatch.Elapsed.TotalMilliseconds, 1);
@@ -228,6 +229,7 @@ internal static class PlaygroundRunner
                 return JsValue.Undefined;
             }));
         }
+
         engine.SetValue("console", console);
     }
 
@@ -238,6 +240,7 @@ internal static class PlaygroundRunner
         foreach (var arg in args)
         {
             if (arg.IsString()) { parts.Add(arg.AsString()); continue; }
+
             if (arg.IsObject() && arg is not Jint.Native.Function.Function)
             {
                 try
@@ -250,8 +253,10 @@ internal static class PlaygroundRunner
                     // Cyclic or hostile values print as their string form.
                 }
             }
+
             parts.Add(arg.ToString());
         }
+
         var text = string.Join(" ", parts);
         return text.Length > 2_000 ? text[..2_000] + "…" : text;
     }
@@ -319,6 +324,7 @@ internal static class PlaygroundRunner
                 Step = Read(error, "step"),
             };
         }
+
         return new PlaygroundError { Name = ex.GetType().Name, Message = ex.Message };
     }
 
@@ -331,6 +337,7 @@ internal static class PlaygroundRunner
             if (property == Jint.Runtime.Descriptors.PropertyDescriptor.Undefined) continue;
             return property.IsDataDescriptor() && property.Value is { } v && !v.IsUndefined() && !v.IsNull() ? v.ToString() : null;
         }
+
         return null;
     }
 

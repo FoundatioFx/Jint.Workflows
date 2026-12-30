@@ -75,6 +75,7 @@ public class StepResultTests
     public void ATaskThatFails_FailsTheStep()
     {
         static async Task<int> Fail() { await Task.Yield(); throw new InvalidOperationException("no luck"); }
+
         var workflow = new WorkflowEngine();
         workflow.RegisterStepFunction("s", _ => Fail());
         Assert.Equal("StepError no luck", workflow.RunWorkflow("async function main() { try { await s(); } catch (e) { return e.name + ' ' + e.message; } }", "main").Value!.AsString());

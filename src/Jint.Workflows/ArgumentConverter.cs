@@ -29,6 +29,7 @@ internal sealed class ArgumentConverter(Engine engine, Options options)
         {
             result[i] = converter.Convert(args[i]);
         }
+
         return result;
     }
 
@@ -64,6 +65,7 @@ internal sealed class ArgumentConverter(Engine engine, Options options)
             var item = array is JsArray jsArray ? jsArray[i] : array.Get(JsNumber.Create(i));
             items.Add(Convert(item));
         }
+
         return items.ToArray();
     }
 

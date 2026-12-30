@@ -109,6 +109,7 @@ internal sealed class ExecutionTracer
                 {
                     EndCall(call, ok: true, Json(engine, result));
                 }
+
                 return result;
             }));
         }
@@ -136,6 +137,7 @@ internal sealed class ExecutionTracer
             _resuming.Add(_lastOffset);
             if (_enclosing.TryGetValue(_lastOffset, out var outer)) _resuming.UnionWith(outer);
         }
+
         if (_calls.Count >= MaxCalls) return null;
         var call = new TraceCall
         {
@@ -166,6 +168,7 @@ internal sealed class ExecutionTracer
     public void Flush(TraceEvent? evt = null)
     {
         if (Sink is null) { _pendingLive.Clear(); _pendingReplay.Clear(); _dirty = false; return; }
+
         evt ??= new TraceEvent { Kind = "hits" };
         if (_dirty)
         {
@@ -227,6 +230,7 @@ internal sealed class ExecutionTracer
             try { root = new Parser().ParseModule(script); }
             catch (Exception) { return; }
         }
+
         var stack = new Stack<(Node Node, int[] Enclosing)>();
         stack.Push((root, []));
         while (stack.Count > 0)
@@ -245,6 +249,7 @@ internal sealed class ExecutionTracer
                 _enclosing[node.Range.Start] = enclosing;
                 inner = [.. enclosing, node.Range.Start];
             }
+
             foreach (var child in node.ChildNodes) if (child is not null) stack.Push((child, inner));
         }
     }
@@ -273,6 +278,7 @@ internal sealed class ExecutionTracer
             var message = obj.GetOwnProperty("message") is { } m && m.IsDataDescriptor() ? m.Value?.ToString() : null;
             if (message is not null) return $"{name ?? obj.Get("name").ToString()}: {message}";
         }
+
         return error.ToString();
     }
 }
